@@ -49,6 +49,7 @@ export function ServiceDeploymentCard({
 }) {
   const { t } = useTranslation()
   const isPD = mode === 'pd'
+  const llmdRouting = config.routing === 'llm-d'
 
   return (
     <Card>
@@ -56,14 +57,21 @@ export function ServiceDeploymentCard({
         <CardTitle>{t('modelServing.deployment.title')}</CardTitle>
       </CardHeader>
       <CardContent className="space-y-4">
-        {/* Single-node pods talk to no other pod over RDMA. */}
-        {mode !== 'single' && (
+        {(mode !== 'single' || llmdRouting) && (
           <dl className="grid gap-4 text-sm sm:grid-cols-2 lg:grid-cols-4">
-            <DetailItem label={t('modelServing.services.rdma')}>
-              {t(`modelServing.services.rdmaModes.${config.rdma}`, {
-                defaultValue: config.rdma,
-              })}
-            </DetailItem>
+            {llmdRouting && (
+              <DetailItem label={t('modelServing.services.routing')}>
+                {t('modelServing.services.routings.llm-d')}
+              </DetailItem>
+            )}
+            {/* Single-node pods talk to no other pod over RDMA. */}
+            {mode !== 'single' && (
+              <DetailItem label={t('modelServing.services.rdma')}>
+                {t(`modelServing.services.rdmaModes.${config.rdma}`, {
+                  defaultValue: config.rdma,
+                })}
+              </DetailItem>
+            )}
             {isPD && (
               <>
                 <DetailItem label={t('modelServing.services.transferBackend')}>
@@ -78,12 +86,15 @@ export function ServiceDeploymentCard({
                     <span className="font-mono">{config.ibDevices || '-'}</span>
                   </DetailItem>
                 )}
-                <DetailItem label={t('modelServing.services.routerPolicy')}>
-                  {t(
-                    `modelServing.services.routerPolicies.${config.routerPolicy || 'default'}`,
-                    { defaultValue: config.routerPolicy }
-                  )}
-                </DetailItem>
+                {/* The llm-d Router schedules by its own configuration. */}
+                {!llmdRouting && (
+                  <DetailItem label={t('modelServing.services.routerPolicy')}>
+                    {t(
+                      `modelServing.services.routerPolicies.${config.routerPolicy || 'default'}`,
+                      { defaultValue: config.routerPolicy }
+                    )}
+                  </DetailItem>
+                )}
               </>
             )}
           </dl>

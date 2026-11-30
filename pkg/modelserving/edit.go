@@ -47,7 +47,8 @@ func keepReplicas(req *serviceRequest, workload *unstructured.Unstructured, rout
 	prefill, _, _ := unstructured.NestedInt64(specs[rolePrefill], "replicas")
 	decode, _, _ := unstructured.NestedInt64(specs[roleDecode], "replicas")
 	req.PD.Prefill.Replicas, req.PD.Decode.Replicas = int32(prefill), int32(decode)
-	if router != nil && router.Spec.Replicas != nil {
+	// The llm-d router always runs one replica, which the request does not record.
+	if router != nil && router.Spec.Replicas != nil && !req.routedByLLMD() {
 		req.PD.RouterReplicas = *router.Spec.Replicas
 	}
 }
@@ -70,7 +71,7 @@ func (h *Handler) GetServiceRequest(c *gin.Context) {
 		return
 	}
 	var router *appsv1.Deployment
-	if req.PD != nil {
+	if req.runsRouter() {
 		if router, err = getRouter(c.Request.Context(), cs, workload); err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 			return
@@ -100,7 +101,7 @@ func (h *Handler) UpdateService(c *gin.Context) {
 	}
 	// Look the router up first so a missing one fails before anything changes.
 	var router *appsv1.Deployment
-	if req.PD != nil {
+	if req.runsRouter() {
 		if router, err = getRouter(ctx, cs, workload); err != nil {
 			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 			return
@@ -159,6 +160,10 @@ func parseEdit(c *gin.Context, workload *unstructured.Unstructured) (serviceRequ
 	}
 	if req.Runtime != stored.Runtime || req.Mode != stored.Mode || req.ModelID != stored.ModelID {
 		return req, nil, nil, http.StatusBadRequest, errors.New("runtime, mode and model cannot be changed; create another service instead")
+	}
+	// Each routing creates objects the other does not have.
+	if req.Routing != stored.Routing {
+		return req, nil, nil, http.StatusBadRequest, errors.New("routing cannot be changed; create another service instead")
 	}
 	served, storage, err := loadModelSource(req.ModelID)
 	if errors.Is(err, errLookupFailed) {
@@ -221,7 +226,11 @@ func applyEdit(c *gin.Context, cs *cluster.ClientSet, crd string, workload *unst
 		}
 	}
 	if err := cs.K8sClient.Patch(ctx, edited, client.MergeFrom(router)); err != nil {
-		return nil, fmt.Errorf("prefill and decode were updated, but updating the router failed; save again to retry: %w", err)
+		updatedPart := "prefill and decode were"
+		if !isDisaggregated(updated) {
+			updatedPart = "the workload was"
+		}
+		return nil, fmt.Errorf("%s updated, but updating the router failed; save again to retry: %w", updatedPart, err)
 	}
 	return updated, nil
 }

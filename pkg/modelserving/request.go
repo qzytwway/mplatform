@@ -63,6 +63,12 @@ type serviceRequest struct {
 	GPUMemoryFraction  float64 `json:"gpuMemoryFraction"`
 	ToolCallParser     string  `json:"toolCallParser"`
 	ReasoningParser    string  `json:"reasoningParser"`
+	// Routing is how requests reach the serving pods: empty for the
+	// OpenAI Service, or the engine's router under pd disaggregation; llm-d
+	// for the llm-d Router, whose images LLMD holds. Both are left out of
+	// requests recorded without them.
+	Routing string       `json:"routing,omitempty"`
+	LLMD    *llmdRequest `json:"llmd,omitempty"`
 }
 
 type envVar struct {
@@ -138,6 +144,7 @@ func (h *Handler) ListServiceOptions(c *gin.Context) {
 		"maxNameLength":     maxServiceNameLength,
 		"maxPDNameLength":   maxPDServiceNameLength,
 		"maxPDRoleReplicas": maxPDRoleReplicas,
+		"llmd":              llmdDefaults,
 	})
 }
 
@@ -169,6 +176,9 @@ func parseServiceRequest(body *serviceRequest) (serviceRequest, error) {
 		GPUMemoryFraction:  body.GPUMemoryFraction,
 		ToolCallParser:     strings.TrimSpace(body.ToolCallParser),
 		ReasoningParser:    strings.TrimSpace(body.ReasoningParser),
+
+		Routing: body.Routing,
+		LLMD:    body.LLMD,
 	}
 	// A Service is created under the same name, which must start with a letter.
 	// LeaderWorkerSet and DisaggregatedSet append role, revision and index
@@ -215,7 +225,18 @@ func parseServiceRequest(body *serviceRequest) (serviceRequest, error) {
 	if err := validateEngine(&req); err != nil {
 		return req, err
 	}
-	return parseServiceMode(req)
+	req, err = parseServiceMode(req)
+	if err != nil {
+		return req, err
+	}
+	return parseRouting(req)
+}
+
+func validateImage(field, image string) error {
+	if _, err := reference.ParseNormalizedNamed(image); err != nil {
+		return fmt.Errorf("%s must be a valid image reference", field)
+	}
+	return nil
 }
 
 // parserName matches the parser names both runtimes register, such as
@@ -547,6 +568,10 @@ func validateModelMode(req *serviceRequest, served *model.ServedModel) error {
 	}
 	if served.Type == modelTypeEmbedding && (req.ToolCallParser != "" || req.ReasoningParser != "") {
 		return fmt.Errorf("toolCallParser and reasoningParser do not apply to %s models", modelTypeEmbedding)
+	}
+	// The endpoint picker is configured to score chat and completion requests.
+	if req.routedByLLMD() && served.Type != modelTypeChat {
+		return fmt.Errorf("%s routing only supports %s models", routingLLMD, modelTypeChat)
 	}
 	return nil
 }

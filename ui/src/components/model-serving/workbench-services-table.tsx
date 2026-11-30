@@ -160,7 +160,7 @@ export function WorkbenchServicesTable({
                     variant={role.ready ? 'outline' : 'secondary'}
                     className="tabular-nums"
                   >
-                    {service.mode === 'pd' &&
+                    {service.roles.length > 1 &&
                       `${t(`modelServing.roles.${role.name}`, { defaultValue: role.name })} `}
                     {role.readyReplicas}/{role.replicas}
                   </Badge>

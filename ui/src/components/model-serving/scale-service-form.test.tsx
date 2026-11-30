@@ -135,6 +135,25 @@ describe('ScaleServiceForm for PD services', () => {
     })
   })
 
+  it('never scales the llm-d router', async () => {
+    renderForm({
+      ...pdService(1),
+      deployment: { roles: [], rdma: 'none', routing: 'llm-d' },
+    })
+
+    expect(document.getElementById('scale-router-replicas')).toBeNull()
+    expect(
+      screen.getByText('modelServing.services.llmdRouterFixed')
+    ).toBeInTheDocument()
+    submit()
+
+    await waitFor(() => expect(scale).toHaveBeenCalled())
+    expect(scale).toHaveBeenCalledWith('test', 'default', 'qwen-pd', {
+      prefillReplicas: 1,
+      decodeReplicas: 1,
+    })
+  })
+
   it('refreshes the service when scaling fails', async () => {
     scale.mockRejectedValue(new Error('router failed'))
     const { invalidate } = renderForm(pdService(1))

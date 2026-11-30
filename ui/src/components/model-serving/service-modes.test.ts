@@ -2,13 +2,45 @@ import { describe, expect, it } from 'vitest'
 
 import type { ModelServingStatus } from '@/lib/api/model-serving'
 
-import { modeBlocker } from './service-modes'
+import { modeBlocker, routingBlocker } from './service-modes'
 
-const status = (disaggregatedSet: boolean): ModelServingStatus => ({
+const status = (
+  disaggregatedSet: boolean,
+  inferencePool = false
+): ModelServingStatus => ({
   lws: true,
   disaggregatedSet,
   installed: true,
   chart: { name: 'lws' },
+  inferencePool,
+  inferencePoolManifest: 'https://example.com/v1-manifests.yaml',
+})
+
+describe('routingBlocker', () => {
+  it.each([
+    ['chat with the InferencePool CRD', 'chat', true, undefined],
+    ['before a model is chosen', undefined, true, undefined],
+    [
+      'without the InferencePool CRD',
+      'chat',
+      false,
+      'modelServing.services.routingBlockers.noInferencePool',
+    ],
+    [
+      'embeddings',
+      'embedding',
+      true,
+      'modelServing.services.modeBlockers.chatOnly',
+    ],
+  ] as const)('%s', (_, modelType, installed, want) => {
+    expect(routingBlocker(modelType, status(true, installed))).toBe(want)
+  })
+
+  it('blocks llm-d while the status loads', () => {
+    expect(routingBlocker('chat', undefined)).toBe(
+      'modelServing.services.routingBlockers.noInferencePool'
+    )
+  })
 })
 
 describe('modeBlocker', () => {

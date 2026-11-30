@@ -123,6 +123,8 @@ export interface DeploymentConfig {
   transferBackend?: string
   ibDevices?: string
   routerPolicy?: string
+  // Set on services the llm-d Router routes.
+  routing?: Routing
 }
 
 export interface RoleConfig {
@@ -169,6 +171,22 @@ export interface ModelServingStatus {
   disaggregatedSet: boolean
   installed: boolean
   chart: ComponentChart
+  // llm-d routing needs the InferencePool CRD, which the platform does not
+  // install; the manifest is what to install it from.
+  inferencePool: boolean
+  inferencePoolManifest: string
+}
+
+// How requests reach the serving pods: unset for the OpenAI Service, or the
+// Engine's router under PD disaggregation; llm-d for the llm-d Router.
+export type Routing = 'llm-d'
+
+// The images of the llm-d Router; the routing proxy only runs on PD decode
+// pods. Unset images run the platform's defaults.
+export interface LLMDImages {
+  eppImage?: string
+  proxyImage?: string
+  sidecarImage?: string
 }
 
 export interface CreateInferenceServiceRequest {
@@ -209,6 +227,8 @@ export interface CreateInferenceServiceRequest {
   gpuMemoryFraction?: number
   toolCallParser?: string
   reasoningParser?: string
+  routing?: Routing
+  llmd?: LLMDImages
 }
 
 export type TaintEffect = 'NoSchedule' | 'PreferNoSchedule' | 'NoExecute'
@@ -364,6 +384,8 @@ export interface ServiceOptions {
   maxNameLength: number
   maxPDNameLength: number
   maxPDRoleReplicas: number
+  // The images the llm-d Router runs unless others are given.
+  llmd: Required<LLMDImages>
 }
 
 export function useServiceOptions() {

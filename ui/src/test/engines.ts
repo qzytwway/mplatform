@@ -61,4 +61,9 @@ export const SERVICE_OPTIONS: ServiceOptions = {
   maxNameLength: 40,
   maxPDNameLength: 30,
   maxPDRoleReplicas: 100,
+  llmd: {
+    eppImage: 'ghcr.io/llm-d/llm-d-router-endpoint-picker:v1.0.0',
+    proxyImage: 'docker.io/envoyproxy/envoy:distroless-v1.33.2',
+    sidecarImage: 'ghcr.io/llm-d/llm-d-router-disagg-sidecar:v1.0.0',
+  },
 }

@@ -2345,6 +2345,34 @@
       "roleImagesDiffer": "Prefill and decode run different images. KV transfer needs the same engine version on both sides.",
       "roleImagesMustMatchVLLM": "vLLM requires prefill and decode to run the same image, so the service cannot be created until they match.",
       "routerCacheWarning": "Router replicas do not share their cache trees, so cache hits drop with more than one replica.",
+      "routing": "Routing",
+      "routings": {
+        "default": "Service load balancing",
+        "defaultPD": "Engine router",
+        "llm-d": "llm-d (InferencePool)"
+      },
+      "routingHints": {
+        "default": "Requests reach the replicas' leaders through the service's Kubernetes Service, which spreads connections evenly without looking at the requests.",
+        "defaultPD": "The router of the engine, SGLang Router or vLLM Router, pairs prefill and decode servers, as set up in the router fields above.",
+        "llm-d": "The llm-d Router (llm-d v1.0.0) sends each request to the server that has the most of its prompt cached and the least load, and under PD disaggregation picks both the prefill and the decode server. Its InferencePool lists the service's serving pods."
+      },
+      "routingBlockers": {
+        "noInferencePool": "InferencePool CRD not installed"
+      },
+      "inferencePoolInstall": "llm-d routing needs the InferencePool CRD, which the platform does not install. A cluster administrator can install it with:",
+      "llmdImages": {
+        "eppImage": "Endpoint picker image",
+        "proxyImage": "Proxy image",
+        "sidecarImage": "Routing proxy image"
+      },
+      "llmdImageHints": {
+        "eppImage": "The scheduler of the llm-d Router. Leave empty to use the default; offline clusters need a mirror of it.",
+        "proxyImage": "Envoy, which forwards each request to the server the endpoint picker chose. Leave empty to use the default.",
+        "sidecarImage": "Runs next to each decode server and has the chosen prefill server process the prompt first. Leave empty to use the default."
+      },
+      "llmdRouterNote": "The llm-d router runs a single replica so that it sees the cache and load of every server. While it restarts, for example after an edit, requests fail for a short time.",
+      "llmdRouterFixed": "The llm-d router always runs a single replica, so it is not scaled here.",
+      "llmdHostNetwork": "llm-d routing of PD services cannot use the host network: the routing proxy next to each decode server would then forward requests for anyone who reaches the node. Choose the device plugin RDMA mode.",
       "transferBackendNeedsRDMA": "Mooncake over RDMA needs an RDMA network. Configure one below or choose Mooncake (TCP).",
       "roleEnvHint": "One KEY=VALUE per line, added after the service environment variables. A variable set here replaces the service variable of the same name.",
       "inheritService": "Same as the service",
@@ -2386,7 +2414,8 @@
       "sections": {
         "network": "Network",
         "engine": "Engine arguments",
-        "advanced": "Advanced"
+        "advanced": "Advanced",
+        "routing": "Routing"
       },
       "engine": {
         "engineDefault": "Engine default",
@@ -2461,7 +2490,7 @@
       "editDescription": "Change how the service is deployed. Its pods are recreated with the new settings.",
       "editWarning": "Saving recreates the pods replica by replica; a service with one replica stops serving until its new pods are ready. Changes made directly to the YAML of the workload are overwritten.",
       "editPDWarning": "During the rollout, old and new prefill and decode pods serve side by side. vLLM cannot transfer KV between different versions, so requests may fail until the rollout finishes.",
-      "editLockedHint": "Name, namespace, model, engine and mode cannot be changed; create another service to change them.",
+      "editLockedHint": "Name, namespace, model, engine, mode and routing cannot be changed; create another service to change them.",
       "editReplicasHint": "Replicas are changed with Scale and are kept as they are.",
       "notEditable": "This service was created before services could be edited; delete and recreate it to change it."
     },

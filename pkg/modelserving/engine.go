@@ -80,6 +80,9 @@ type engine struct {
 	routerCommand      []string
 	routerEnv          []corev1.EnvVar
 	routerModeArgs     []string
+	// llmdConnector is how llm-d's routing proxy hands a request from the
+	// prefill server to the decode server.
+	llmdConnector string
 
 	// groupArgs sets the parallelism of a Replica of groupSize nodes with
 	// gpuCount GPUs each.
@@ -151,6 +154,9 @@ var vllmEngine = engine{
 	}}},
 	routerCommand:  []string{"vllm-router"},
 	routerModeArgs: []string{"--vllm-pd-disaggregation", "--kv-connector", transferNIXL},
+	// Passes the prefill server's kv_transfer_params on to the decode
+	// server, which pulls the KV cache over NIXL.
+	llmdConnector: "nixlv2",
 
 	groupArgs: func(gpuCount int64, groupSize int32, worker bool) []string {
 		switch {
@@ -238,6 +244,9 @@ var sglangEngine = engine{
 	// connections time out.
 	routerEnv:      []corev1.EnvVar{{Name: "HF_ENDPOINT", Value: "http://127.0.0.1:1"}},
 	routerModeArgs: []string{"--pd-disaggregation"},
+	// Sends both servers the prefill server's bootstrap address and a room
+	// of its own, which SGLang pairs them by.
+	llmdConnector: "sglang",
 
 	groupArgs: func(gpuCount int64, groupSize int32, _ bool) []string {
 		switch {

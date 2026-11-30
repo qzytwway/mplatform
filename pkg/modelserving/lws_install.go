@@ -87,6 +87,13 @@ func (h *Handler) GetStatus(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
+	// llm-d routing needs the InferencePool CRD, which the platform does not
+	// install; the form says how to.
+	inferencePool, err := crdInstalled(c.Request.Context(), cs, inferencePoolCRD)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
 	cfg, err := helmutil.NewActionConfig(cs.K8sClient.Configuration, lwsNamespace)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
@@ -102,7 +109,10 @@ func (h *Handler) GetStatus(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"lws": lws, "disaggregatedSet": disaggregatedSet, "installed": installed, "chart": chart})
+	c.JSON(http.StatusOK, gin.H{
+		"lws": lws, "disaggregatedSet": disaggregatedSet, "installed": installed, "chart": chart,
+		"inferencePool": inferencePool, "inferencePoolManifest": inferencePoolCRDURL,
+	})
 }
 
 func (h *Handler) InstallLWS(c *gin.Context) {

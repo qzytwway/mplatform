@@ -44,6 +44,8 @@ func ServiceObjects(ctx context.Context, cs *cluster.ClientSet, namespace, name 
 			objects = append(objects, ServiceObject{Kind: lwsGVK.Kind, Name: child.GetName()})
 			owners[child.GetUID()] = true
 		}
+	}
+	if hasRouter(workload) {
 		router, err := getRouter(ctx, cs, workload)
 		if err != nil {
 			return nil, err

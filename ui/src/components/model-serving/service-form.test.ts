@@ -91,10 +91,30 @@ const pd: CreateInferenceServiceRequest = {
   },
 }
 
+// A vLLM PD service routed by llm-d, recorded as the backend records it:
+// without the Engine router's settings, and with only the images given.
+const llmdPD: CreateInferenceServiceRequest = {
+  ...pd,
+  runtime: 'vllm',
+  image: 'vllm/vllm-openai:v0.33.0',
+  pd: {
+    ...pd.pd!,
+    routerImage: '',
+    routerReplicas: 0,
+    routerPolicy: '',
+    transferBackend: 'nixl',
+    ibDevices: '',
+  },
+  rdma: undefined,
+  routing: 'llm-d',
+  llmd: { eppImage: 'registry.local/epp:1' },
+}
+
 describe('service form values', () => {
   it.each([
     ['single node with vGPUs', single],
     ['pd over rdma', pd],
+    ['pd routed by llm-d', llmdPD],
   ])('round-trips a recorded %s request', (_, request) => {
     const engine = request.runtime === 'vllm' ? VLLM_ENGINE : SGLANG_ENGINE
     expect(
@@ -122,6 +142,57 @@ describe('service form values', () => {
       tolerations: '',
       priorityClassName: 'inference',
     })
+  })
+})
+
+describe('llm-d routing', () => {
+  it('leaves routing out of requests that keep the default', () => {
+    const request = requestFromFormValues(
+      formValuesFromRequest(pd, SGLANG_ENGINE)
+    )
+
+    expect(request).not.toHaveProperty('routing')
+    expect(request).not.toHaveProperty('llmd')
+    expect(request.pd).toMatchObject({
+      routerReplicas: 2,
+      routerPolicy: 'round_robin',
+    })
+  })
+
+  it('replaces the Engine router of a PD service', () => {
+    const values = {
+      ...formValuesFromRequest(pd, SGLANG_ENGINE),
+      routing: 'llm-d' as const,
+      llmd: {
+        eppImage: ' registry.local/epp:1 ',
+        proxyImage: '',
+        sidecarImage: 'registry.local/sidecar:1',
+      },
+    }
+
+    const request = requestFromFormValues(values)
+
+    expect(request.routing).toBe('llm-d')
+    expect(request.llmd).toEqual({
+      eppImage: 'registry.local/epp:1',
+      sidecarImage: 'registry.local/sidecar:1',
+    })
+    // Hidden, they would only be checked and dropped.
+    expect(request.pd).toMatchObject({
+      routerImage: '',
+      routerReplicas: 0,
+      routerPolicy: '',
+    })
+  })
+
+  it('runs the routing proxy only under PD disaggregation', () => {
+    const values = {
+      ...formValuesFromRequest(single, VLLM_ENGINE),
+      routing: 'llm-d' as const,
+      llmd: { eppImage: '', proxyImage: '', sidecarImage: 'registry.local/x' },
+    }
+
+    expect(requestFromFormValues(values).llmd).toEqual({})
   })
 })
 

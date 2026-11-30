@@ -39,6 +39,18 @@ export function parallelism(
   return { tp: gpus * nodes, pp: 1 }
 }
 
+// Returns the i18n key explaining why llm-d routing cannot be selected.
+export function routingBlocker(
+  modelType: ModelType | undefined,
+  status: ModelServingStatus | undefined
+): string | undefined {
+  if (!status?.inferencePool)
+    return 'modelServing.services.routingBlockers.noInferencePool'
+  if (modelType === 'embedding')
+    return 'modelServing.services.modeBlockers.chatOnly'
+  return undefined
+}
+
 // Returns the i18n key explaining why a mode cannot be selected.
 export function modeBlocker(
   mode: DeploymentMode,

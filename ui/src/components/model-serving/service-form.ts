@@ -5,6 +5,7 @@ import type {
   EnvVar,
   GPUMode,
   InferenceRuntime,
+  LLMDImages,
   PDRoleRequest,
   RDMAMode,
   RDMARequest,
@@ -62,6 +63,17 @@ export interface ServiceModeValues {
   ibDevices: string
 }
 
+// Radix Select items cannot have an empty value; default routes through the
+// OpenAI Service, or the Engine's router under PD disaggregation.
+export type RoutingChoice = 'default' | 'llm-d'
+
+// Empty images run the backend's defaults.
+export interface LLMDImageValues {
+  eppImage: string
+  proxyImage: string
+  sidecarImage: string
+}
+
 // Radix Select items cannot have an empty value.
 export type RDMAChoice = RDMAMode | 'none'
 
@@ -97,6 +109,8 @@ export interface ServiceFormValues {
   gpuMemoryFraction: string
   toolCallParser: string
   reasoningParser: string
+  routing: RoutingChoice
+  llmd: LLMDImageValues
 }
 
 export const DEFAULT_PD_ROLE: PDRoleValues = {
@@ -154,6 +168,8 @@ export function defaultFormValues(engine: Engine): ServiceFormValues {
     gpuMemoryFraction: '',
     toolCallParser: '',
     reasoningParser: '',
+    routing: 'default',
+    llmd: { eppImage: '', proxyImage: '', sidecarImage: '' },
   }
 }
 
@@ -255,6 +271,19 @@ function fromPDRole(role: PDRoleRequest): PDRoleValues {
   }
 }
 
+// Leaves empty images out, as the backend records defaulted ones; only PD
+// decode pods run the routing proxy.
+function toLLMD(values: LLMDImageValues, mode: DeploymentMode): LLMDImages {
+  const eppImage = values.eppImage.trim()
+  const proxyImage = values.proxyImage.trim()
+  const sidecarImage = mode === 'pd' ? values.sidecarImage.trim() : ''
+  return {
+    ...(eppImage && { eppImage }),
+    ...(proxyImage && { proxyImage }),
+    ...(sidecarImage && { sidecarImage }),
+  }
+}
+
 function toRDMA(values: NetworkValues): RDMARequest | undefined {
   if (values.rdma === 'none') return undefined
   if (values.rdma === 'host') return { mode: 'host' }
@@ -289,6 +318,9 @@ export function requestFromFormValues(
   const { mode, modeValues, scheduling } = values
   const toolCallParser = values.toolCallParser.trim()
   const reasoningParser = values.reasoningParser.trim()
+  // The llm-d Router replaces the Engine's router, whose hidden settings
+  // are left out.
+  const llmd = values.routing === 'llm-d'
   return {
     name: values.name.trim(),
     namespace: values.namespace,
@@ -314,10 +346,12 @@ export function requestFromFormValues(
         prefill: toPDRole(modeValues.prefill),
         decode: toPDRole(modeValues.decode),
         // Empty runs the runtime's default router.
-        routerImage: modeValues.routerImage.trim(),
-        routerReplicas: Number(modeValues.routerReplicas),
+        routerImage: llmd ? '' : modeValues.routerImage.trim(),
+        routerReplicas: llmd ? 0 : Number(modeValues.routerReplicas),
         routerPolicy:
-          modeValues.routerPolicy === 'default' ? '' : modeValues.routerPolicy,
+          llmd || modeValues.routerPolicy === 'default'
+            ? ''
+            : modeValues.routerPolicy,
         transferBackend: modeValues.transferBackend,
         ibDevices:
           modeValues.transferBackend === 'mooncake'
@@ -348,6 +382,7 @@ export function requestFromFormValues(
     }),
     ...(toolCallParser && { toolCallParser }),
     ...(reasoningParser && { reasoningParser }),
+    ...(llmd && { routing: 'llm-d' as const, llmd: toLLMD(values.llmd, mode) }),
   }
 }
 
@@ -411,5 +446,11 @@ export function formValuesFromRequest(
       : '',
     toolCallParser: request.toolCallParser ?? '',
     reasoningParser: request.reasoningParser ?? '',
+    routing: request.routing === 'llm-d' ? 'llm-d' : 'default',
+    llmd: {
+      eppImage: request.llmd?.eppImage ?? '',
+      proxyImage: request.llmd?.proxyImage ?? '',
+      sidecarImage: request.llmd?.sidecarImage ?? '',
+    },
   }
 }

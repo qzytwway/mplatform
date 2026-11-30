@@ -54,10 +54,12 @@ function renderPD(
     rdmaEnabled = false,
     runtime = 'sglang',
     onValuesChange = () => {},
+    llmdRouting = false,
   }: {
     rdmaEnabled?: boolean
     runtime?: InferenceRuntime
     onValuesChange?: (values: ServiceModeValues) => void
+    llmdRouting?: boolean
   } = {}
 ) {
   render(
@@ -72,6 +74,7 @@ function renderPD(
       gpuCountLabel="GPUs per pod"
       service={SERVICE}
       rdmaEnabled={rdmaEnabled}
+      llmdRouting={llmdRouting}
     />
   )
 }
@@ -98,6 +101,18 @@ describe('ServiceModeFields in PD mode', () => {
     Element.prototype.scrollIntoView = vi.fn()
     Element.prototype.hasPointerCapture = vi.fn(() => false)
     Element.prototype.releasePointerCapture = vi.fn()
+  })
+
+  it('hides the Engine router under llm-d routing', () => {
+    renderPD({}, { llmdRouting: true })
+
+    expect(document.getElementById('inference-router-image')).toBeNull()
+    expect(document.getElementById('inference-router-replicas')).toBeNull()
+    expect(document.getElementById('inference-router-policy')).toBeNull()
+    // KV transfer is still the Engine's.
+    expect(
+      document.getElementById('inference-transfer-backend')
+    ).toBeInTheDocument()
   })
 
   it('warns about nothing by default', () => {

@@ -54,6 +54,8 @@ interface ServiceModeFieldsProps {
   service: ServiceDefaults
   // Whether an RDMA network is chosen, which Mooncake over RDMA needs.
   rdmaEnabled: boolean
+  // The llm-d Router replaces the Engine's router, whose fields are hidden.
+  llmdRouting?: boolean
   // Editing keeps the mode and leaves replicas to scaling.
   editing?: boolean
 }
@@ -69,6 +71,7 @@ export function ServiceModeFields({
   gpuCountLabel,
   service,
   rdmaEnabled,
+  llmdRouting = false,
   editing = false,
 }: ServiceModeFieldsProps) {
   const { t } = useTranslation()
@@ -113,6 +116,7 @@ export function ServiceModeFields({
             gpuCountLabel={gpuCountLabel}
             service={service}
             rdmaEnabled={rdmaEnabled}
+            llmdRouting={llmdRouting}
             editing={editing}
           />
         </div>
@@ -162,6 +166,7 @@ interface PDFieldsProps {
   gpuCountLabel: string
   service: ServiceDefaults
   rdmaEnabled: boolean
+  llmdRouting: boolean
   editing: boolean
 }
 
@@ -173,84 +178,24 @@ function PDFields({
   gpuCountLabel,
   service,
   rdmaEnabled,
+  llmdRouting,
   editing,
 }: PDFieldsProps) {
   const { t } = useTranslation()
-  // The router's default policy is cache_aware.
-  const cacheAware =
-    values.routerPolicy === 'cache_aware' || values.routerPolicy === 'default'
 
   return (
     <>
       <div className="grid grid-cols-4 gap-4">
-        <div className="space-y-2">
-          <HintLabel
-            htmlFor="inference-router-image"
-            hint={t(`modelServing.services.routerImageHints.${engine.name}`, {
-              image: engine.defaultRouterImage,
-            })}
-          >
-            {t('modelServing.services.routerImage')}
-          </HintLabel>
-          <Input
-            id="inference-router-image"
-            value={values.routerImage}
-            onChange={(event) => update({ routerImage: event.target.value })}
-            placeholder={engine.defaultRouterImage || service.image}
+        {!llmdRouting && (
+          <EngineRouterFields
+            values={values}
+            update={update}
+            engine={engine}
+            options={options}
+            service={service}
+            editing={editing}
           />
-        </div>
-        {!editing && (
-          <div className="space-y-2">
-            <HintLabel
-              htmlFor="inference-router-replicas"
-              hint={t('modelServing.services.routerReplicasHint')}
-            >
-              {t('modelServing.services.routerReplicas')}
-            </HintLabel>
-            <Input
-              id="inference-router-replicas"
-              type="number"
-              min={1}
-              value={values.routerReplicas}
-              onChange={(event) =>
-                update({ routerReplicas: event.target.value })
-              }
-              required
-            />
-          </div>
         )}
-        <div className="space-y-2">
-          <HintLabel
-            htmlFor="inference-router-policy"
-            hint={t(
-              `modelServing.services.routerPolicyHints.${values.routerPolicy}`
-            )}
-          >
-            {t('modelServing.services.routerPolicy')}
-          </HintLabel>
-          <Select
-            value={values.routerPolicy}
-            onValueChange={(value) =>
-              update({ routerPolicy: value as RouterPolicyChoice })
-            }
-          >
-            <SelectTrigger id="inference-router-policy" className="w-full">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {(['default', ...options.routerPolicies] as const).map((item) => (
-                <SelectItem key={item} value={item}>
-                  {t(`modelServing.services.routerPolicies.${item}`)}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          {cacheAware && Number(values.routerReplicas) > 1 && (
-            <p className="text-xs text-destructive">
-              {t('modelServing.services.routerCacheWarning')}
-            </p>
-          )}
-        </div>
         <div className="space-y-2">
           <HintLabel
             htmlFor="inference-transfer-backend"
@@ -338,6 +283,102 @@ function PDFields({
             editing={editing}
           />
         ))}
+      </div>
+    </>
+  )
+}
+
+interface EngineRouterFieldsProps {
+  values: ServiceModeValues
+  update: (patch: Partial<ServiceModeValues>) => void
+  engine: Engine
+  options: ServiceOptions
+  service: ServiceDefaults
+  editing: boolean
+}
+
+// EngineRouterFields set up the router a PD service runs from its Engine.
+// They fill the caller's grid.
+function EngineRouterFields({
+  values,
+  update,
+  engine,
+  options,
+  service,
+  editing,
+}: EngineRouterFieldsProps) {
+  const { t } = useTranslation()
+  // The router's default policy is cache_aware.
+  const cacheAware =
+    values.routerPolicy === 'cache_aware' || values.routerPolicy === 'default'
+
+  return (
+    <>
+      <div className="space-y-2">
+        <HintLabel
+          htmlFor="inference-router-image"
+          hint={t(`modelServing.services.routerImageHints.${engine.name}`, {
+            image: engine.defaultRouterImage,
+          })}
+        >
+          {t('modelServing.services.routerImage')}
+        </HintLabel>
+        <Input
+          id="inference-router-image"
+          value={values.routerImage}
+          onChange={(event) => update({ routerImage: event.target.value })}
+          placeholder={engine.defaultRouterImage || service.image}
+        />
+      </div>
+      {!editing && (
+        <div className="space-y-2">
+          <HintLabel
+            htmlFor="inference-router-replicas"
+            hint={t('modelServing.services.routerReplicasHint')}
+          >
+            {t('modelServing.services.routerReplicas')}
+          </HintLabel>
+          <Input
+            id="inference-router-replicas"
+            type="number"
+            min={1}
+            value={values.routerReplicas}
+            onChange={(event) => update({ routerReplicas: event.target.value })}
+            required
+          />
+        </div>
+      )}
+      <div className="space-y-2">
+        <HintLabel
+          htmlFor="inference-router-policy"
+          hint={t(
+            `modelServing.services.routerPolicyHints.${values.routerPolicy}`
+          )}
+        >
+          {t('modelServing.services.routerPolicy')}
+        </HintLabel>
+        <Select
+          value={values.routerPolicy}
+          onValueChange={(value) =>
+            update({ routerPolicy: value as RouterPolicyChoice })
+          }
+        >
+          <SelectTrigger id="inference-router-policy" className="w-full">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {(['default', ...options.routerPolicies] as const).map((item) => (
+              <SelectItem key={item} value={item}>
+                {t(`modelServing.services.routerPolicies.${item}`)}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        {cacheAware && Number(values.routerReplicas) > 1 && (
+          <p className="text-xs text-destructive">
+            {t('modelServing.services.routerCacheWarning')}
+          </p>
+        )}
       </div>
     </>
   )

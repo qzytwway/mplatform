@@ -2,6 +2,7 @@ package modelserving
 
 import (
 	"context"
+	"slices"
 
 	"github.com/qzytwway/mplatform/pkg/cluster"
 	"github.com/qzytwway/mplatform/pkg/model"
@@ -35,7 +36,8 @@ var ingressCompanion = companion{networkingv1.SchemeGroupVersion.WithKind("Ingre
 
 // serviceCompanions are every companion an Inference Service may have, in
 // the order they are deleted, the reverse of creation:
-//   - the router with its RBAC objects, only under PD disaggregation;
+//   - the router with its RBAC objects, under PD disaggregation or llm-d
+//     routing;
 //   - the Gateway route, only once Published;
 //   - the OpenAI Service, always;
 //   - the object storage Secret, only for s3 models;
@@ -52,6 +54,15 @@ var serviceCompanions = []companion{
 	{corev1.SchemeGroupVersion.WithKind("Secret"), storageSecretSuffix},
 	{datasetGVK, datasetSuffix},
 	{podMonitorGVK, ""},
+}
+
+// llmdCompanions are the companions only a service routed by llm-d has,
+// deleted before the others: its InferencePool and the Service of its
+// endpoint picker. Other services are not looked up for them, so deleting one
+// needs no access to these kinds.
+var llmdCompanions = []companion{
+	{inferencePoolGVK, ""},
+	{corev1.SchemeGroupVersion.WithKind("Service"), routerSuffix},
 }
 
 // isDisaggregated reports whether an Inference Service's workload runs it
@@ -71,9 +82,14 @@ func buildServiceObjects(req *serviceRequest, served *model.ServedModel, storage
 		objects = append(objects, reference)
 	}
 	objects = append(objects, buildService(req))
+	switch {
+	case req.routedByLLMD():
+		objects = append(objects, llmdRouterObjects(req)...)
+	case req.Mode == modePD:
+		objects = append(objects, routerObjects(req)...)
+	}
 	build := buildLeaderWorkerSet
 	if req.Mode == modePD {
-		objects = append(objects, routerObjects(req)...)
 		build = buildDisaggregatedSet
 	}
 	workload, err := build(req, served, storage)
@@ -104,7 +120,11 @@ func buildDatasetReference(req *serviceRequest, served *model.ServedModel) *unst
 // deleteServiceObjects deletes the workload with its companions. The workload
 // goes last so a delete that failed halfway can be retried.
 func deleteServiceObjects(ctx context.Context, cs *cluster.ClientSet, workload *unstructured.Unstructured) error {
-	for _, companion := range serviceCompanions {
+	companions := serviceCompanions
+	if isRoutedByLLMD(workload) {
+		companions = append(slices.Clone(llmdCompanions), serviceCompanions...)
+	}
+	for _, companion := range companions {
 		if err := deleteCompanion(ctx, cs, workload, companion); err != nil {
 			return err
 		}
@@ -124,9 +144,9 @@ func deleteCompanion(ctx context.Context, cs *cluster.ClientSet, workload *unstr
 	object := &unstructured.Unstructured{}
 	object.SetGroupVersionKind(companion.gvk)
 	err := cs.K8sClient.Get(ctx, types.NamespacedName{Namespace: workload.GetNamespace(), Name: name + companion.suffix}, object)
-	// Only the PodMonitor and Dataset kinds may be missing, in clusters
-	// without their CRDs.
-	optional := companion.gvk == podMonitorGVK || companion.gvk == datasetGVK
+	// Only the PodMonitor, Dataset and InferencePool kinds may be missing, in
+	// clusters without their CRDs.
+	optional := companion.gvk == podMonitorGVK || companion.gvk == datasetGVK || companion.gvk == inferencePoolGVK
 	if apierrors.IsNotFound(err) || (optional && apimeta.IsNoMatchError(err)) {
 		return nil
 	} else if err != nil {
