@@ -1,18 +1,36 @@
 package helmutil
 
 import (
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
 	"testing"
 
 	"github.com/qzytwway/mplatform/pkg/model"
 	"github.com/stretchr/testify/require"
+	chart "helm.sh/helm/v4/pkg/chart/v2"
+	chartutil "helm.sh/helm/v4/pkg/chart/v2/util"
 	"helm.sh/helm/v4/pkg/getter"
 	repo "helm.sh/helm/v4/pkg/repo/v1"
 )
 
 func TestLoadRepositoryArchiveFromRepository(t *testing.T) {
+	// Serve a one-chart repository locally; an empty base URL keeps the
+	// index's chart URL relative, so LoadRepositoryArchive has to resolve it.
+	dir := t.TempDir()
+	_, err := chartutil.Save(&chart.Chart{
+		Metadata: &chart.Metadata{APIVersion: chart.APIVersionV2, Name: "mplatform", Version: "1.2.3"},
+	}, dir)
+	require.NoError(t, err)
+	index, err := repo.IndexDirectory(dir, "")
+	require.NoError(t, err)
+	require.NoError(t, index.WriteFile(filepath.Join(dir, "index.yaml"), 0o644))
+	server := httptest.NewServer(http.FileServer(http.Dir(dir)))
+	defer server.Close()
+
 	repository := model.HelmRepository{
 		Name: "mplatform",
-		URL:  "https://charts.mplatform.example.com",
+		URL:  server.URL,
 	}
 	chartRepository, err := repo.NewChartRepository(&repo.Entry{
 		Name: repository.Name,
