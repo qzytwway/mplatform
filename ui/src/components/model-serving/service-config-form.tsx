@@ -53,9 +53,14 @@ import {
   type VGPUMemoryUnit,
 } from './service-form'
 import { ServiceModeFields } from './service-mode-fields'
-import { modeBlocker, pdRoleImagesDiffer } from './service-modes'
+import {
+  modeBlocker,
+  pdRoleImagesDiffer,
+  routingBlocker,
+} from './service-modes'
 import { ServiceNetworkFields } from './service-network-fields'
 import { ServicePreviewDialog } from './service-preview-dialog'
+import { ServiceRoutingFields } from './service-routing-fields'
 import { ServiceSchedulingFields } from './service-scheduling-fields'
 
 interface ServiceConfigFormProps {
@@ -168,10 +173,20 @@ export function ServiceConfigForm({
         toolCallParser: '',
         reasoningParser: '',
       }),
+      ...(routingBlocker(modelTypeOf(id), status) && { routing: 'default' }),
     })
 
+  // The backend rejects it; the routing fields say why.
+  const llmdOnHostNetwork =
+    mode === 'pd' &&
+    values.routing === 'llm-d' &&
+    values.networkValues.rdma === 'host'
   const detailPath = MODEL_SERVING_PATHS.service(values.namespace, values.name)
-  const incomplete = !values.modelId || !values.namespace || roleImagesDiffer
+  const incomplete =
+    !values.modelId ||
+    !values.namespace ||
+    roleImagesDiffer ||
+    llmdOnHostNetwork
 
   const save = async () => {
     if (!currentCluster) return
@@ -360,6 +375,7 @@ export function ServiceConfigForm({
               gpuCountLabel={gpuCountLabel}
               service={{ image, cpu: values.cpu, memory: values.memory }}
               rdmaEnabled={values.networkValues.rdma !== 'none'}
+              llmdRouting={values.routing === 'llm-d'}
               editing={editing}
             />
           </div>
@@ -368,6 +384,22 @@ export function ServiceConfigForm({
               {t('modelServing.services.editReplicasHint')}
             </p>
           )}
+          <FormGroup title={t('modelServing.services.sections.routing')}>
+            <div className="grid grid-cols-4 gap-4">
+              <ServiceRoutingFields
+                mode={mode}
+                routing={values.routing}
+                onRoutingChange={(routing) => set({ routing })}
+                images={values.llmd}
+                onImagesChange={(llmd) => set({ llmd })}
+                defaults={options.llmd}
+                blocker={routingBlocker(modelType, status)}
+                inferencePoolManifest={status?.inferencePoolManifest}
+                hostNetworkConflict={llmdOnHostNetwork}
+                editing={editing}
+              />
+            </div>
+          </FormGroup>
           <FormGroup title={t('common.fields.resources')}>
             <div className="grid grid-cols-4 gap-4">
               <div className="space-y-2">

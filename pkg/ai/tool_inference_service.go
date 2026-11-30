@@ -46,7 +46,7 @@ func inferenceServiceToolDefinitions() []agentToolDefinition {
 		},
 		{
 			Name:        describeInferenceServiceTool,
-			Description: "Describe one Inference Service as its console detail page shows it: Model, Engine (vLLM or SGLang), Deployment Mode, each Role's desired and ready Replicas, its Pods (Leader pod / Worker pod), deployment settings, recent events of its Pods and of the workload objects that create them (keyed <kind>/<name>: LeaderWorkerSet, DisaggregatedSet, router Deployment, their StatefulSets and ReplicaSets, which report quota and admission failures such as FailedCreate when Pods are missing), and the error lines of the logs of Pods that are not ready or restarted (of the model downloader init container while a Pod is stuck initializing, otherwise of the Engine). eventsError says when events could not be read. Use this to diagnose why an Inference Service is unhealthy. Admin only.",
+			Description: "Describe one Inference Service as its console detail page shows it: Model, Engine (vLLM or SGLang), Deployment Mode, each Role's desired and ready Replicas, its Pods (Leader pod / Worker pod), deployment settings, recent events of its Pods and of the workload objects that create them (keyed <kind>/<name>: LeaderWorkerSet, DisaggregatedSet, router Deployment, their StatefulSets and ReplicaSets, which report quota and admission failures such as FailedCreate when Pods are missing), and the error lines of the logs of Pods that are not ready or restarted (of the model downloader init container while a Pod is stuck initializing, otherwise of the Engine, or of each failing container of a router Pod with several, such as the llm-d Router's endpoint picker and Envoy proxy). eventsError says when events could not be read. Use this to diagnose why an Inference Service is unhealthy. Admin only.",
 			Properties: map[string]any{
 				"namespace": map[string]any{"type": "string", "description": "The namespace of the Inference Service."},
 				"name":      map[string]any{"type": "string", "description": "The name of the Inference Service."},
@@ -217,7 +217,9 @@ func eventTime(event *corev1.Event) time.Time {
 
 // podLogErrors returns the error lines of the log that explains a pod that
 // is not ready: of its init container that has not finished, such as the
-// model downloader, while it initializes, and otherwise of its Engine.
+// model downloader, while it initializes, and otherwise of its Engine, or of
+// each container that is not ready or restarted in a pod of several, such as
+// the llm-d Router's.
 func podLogErrors(ctx context.Context, cs *cluster.ClientSet, namespace, name string, restarted bool) []string {
 	var pod corev1.Pod
 	if err := cs.K8sClient.Get(ctx, client.ObjectKey{Namespace: namespace, Name: name}, &pod); err != nil {
@@ -225,9 +227,17 @@ func podLogErrors(ctx context.Context, cs *cluster.ClientSet, namespace, name st
 		note := "pod could not be read, so its init containers are unknown: " + err.Error()
 		return append([]string{note}, engineLogErrors(ctx, cs, namespace, name, "", restarted)...)
 	}
+	// A sidecar that restarted is running again; its last run says why it
+	// stopped, next to what the Engine says.
+	var sidecarLines []string
 	for _, status := range pod.Status.InitContainerStatuses {
-		// An init container is ready once it exited 0.
+		// An init container is ready once it exited 0, a sidecar once it runs.
 		if status.Ready {
+			if status.RestartCount > 0 && modelserving.IsSidecar(pod.Spec.InitContainers, status.Name) {
+				for _, line := range engineLogErrors(ctx, cs, namespace, name, status.Name, true) {
+					sidecarLines = append(sidecarLines, "sidecar "+status.Name+": "+line)
+				}
+			}
 			continue
 		}
 		lines := engineLogErrors(ctx, cs, namespace, name, status.Name, status.RestartCount > 0)
@@ -239,7 +249,27 @@ func podLogErrors(ctx context.Context, cs *cluster.ClientSet, namespace, name st
 		}
 		return lines
 	}
-	return engineLogErrors(ctx, cs, namespace, name, "", restarted)
+	// The log API needs the container of a pod with several; one not yet
+	// scheduled has no statuses and no logs.
+	if len(pod.Spec.Containers) > 1 {
+		lines := sidecarLines
+		for _, status := range pod.Status.ContainerStatuses {
+			if status.Ready && status.RestartCount == 0 {
+				continue
+			}
+			for _, line := range engineLogErrors(ctx, cs, namespace, name, status.Name, status.RestartCount > 0) {
+				lines = append(lines, "container "+status.Name+": "+line)
+			}
+		}
+		return lines
+	}
+	// Only the Engine's own restarts leave a previous log of it; the pod's
+	// count includes those of sidecars, such as llm-d's routing proxy.
+	previous := restarted
+	if len(pod.Status.ContainerStatuses) == 1 {
+		previous = pod.Status.ContainerStatuses[0].RestartCount > 0
+	}
+	return append(sidecarLines, engineLogErrors(ctx, cs, namespace, name, "", previous)...)
 }
 
 // initContainerState says what an unfinished init container is doing, as in

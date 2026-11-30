@@ -42,11 +42,13 @@ export function ScaleServiceForm({
     roleReplicas('prefill')
   )
   const [decodeReplicas, setDecodeReplicas] = useState(roleReplicas('decode'))
+  // The llm-d Router always runs one replica.
+  const llmdRouting = service.deployment?.routing === 'llm-d'
   // The backend cannot scale a missing router; one scaled to zero outside
   // the console is treated alike.
   const currentRouterReplicas =
     service.roles.find((role) => role.name === 'router')?.replicas ?? 0
-  const routerExists = currentRouterReplicas >= 1
+  const routerExists = !llmdRouting && currentRouterReplicas >= 1
   const [routerReplicas, setRouterReplicas] = useState(
     String(currentRouterReplicas)
   )
@@ -123,26 +125,28 @@ export function ScaleServiceForm({
                 required
               />
             </div>
-            <div className="space-y-2">
-              <Label htmlFor="scale-router-replicas">
-                {t('modelServing.services.routerReplicas')}
-              </Label>
-              <Input
-                id="scale-router-replicas"
-                type="number"
-                min={1}
-                value={routerReplicas}
-                onChange={(event) => setRouterReplicas(event.target.value)}
-                disabled={!routerExists}
-                required
-              />
-            </div>
-            {!routerExists && (
+            {!llmdRouting && (
+              <div className="space-y-2">
+                <Label htmlFor="scale-router-replicas">
+                  {t('modelServing.services.routerReplicas')}
+                </Label>
+                <Input
+                  id="scale-router-replicas"
+                  type="number"
+                  min={1}
+                  value={routerReplicas}
+                  onChange={(event) => setRouterReplicas(event.target.value)}
+                  disabled={!routerExists}
+                  required
+                />
+              </div>
+            )}
+            {!llmdRouting && !routerExists && (
               <p className="text-xs text-muted-foreground sm:col-span-3">
                 {t('modelServing.services.routerMissing')}
               </p>
             )}
-            {cacheAware && Number(routerReplicas) > 1 && (
+            {!llmdRouting && cacheAware && Number(routerReplicas) > 1 && (
               <p className="text-xs text-destructive sm:col-span-3">
                 {t('modelServing.services.routerCacheWarning')}
               </p>
@@ -162,6 +166,11 @@ export function ScaleServiceForm({
               required
             />
           </div>
+        )}
+        {llmdRouting && (
+          <p className="text-xs text-muted-foreground">
+            {t('modelServing.services.llmdRouterFixed')}
+          </p>
         )}
       </Section>
       <div className="flex flex-wrap justify-end gap-2">

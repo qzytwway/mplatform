@@ -35,6 +35,8 @@ type deploymentConfig struct {
 	TransferBackend string `json:"transferBackend,omitempty"`
 	IBDevices       string `json:"ibDevices,omitempty"`
 	RouterPolicy    string `json:"routerPolicy,omitempty"`
+	// Routing is llm-d for services the llm-d Router routes, otherwise empty.
+	Routing string `json:"routing,omitempty"`
 }
 
 // roleConfig describes the groups of one role. Pods holds the leader and the
@@ -80,10 +82,10 @@ type resourceQuantity struct {
 	Limit   string `json:"limit,omitempty"`
 }
 
-// readDeploymentConfig reads a LeaderWorkerSet or DisaggregatedSet and, in pd
-// mode, its router, which may be nil.
+// readDeploymentConfig reads a LeaderWorkerSet or DisaggregatedSet and its
+// router, which may be nil.
 func readDeploymentConfig(workload *unstructured.Unstructured, router *appsv1.Deployment) (*deploymentConfig, error) {
-	config := &deploymentConfig{}
+	config := &deploymentConfig{Routing: workload.GetAnnotations()[routingAnnotation]}
 	if !isDisaggregated(workload) {
 		spec, _, _ := unstructured.NestedMap(workload.Object, "spec")
 		role, err := readRoleConfig(roleDefault, spec)
@@ -91,6 +93,9 @@ func readDeploymentConfig(workload *unstructured.Unstructured, router *appsv1.De
 			return nil, err
 		}
 		config.Roles = []roleConfig{role}
+		if router != nil && isRoutedByLLMD(workload) {
+			config.Roles = append(config.Roles, readRouterConfig(router))
+		}
 	} else if err := readPDConfig(config, workload, router); err != nil {
 		return nil, err
 	}
@@ -124,15 +129,21 @@ func readPDConfig(config *deploymentConfig, workload *unstructured.Unstructured,
 	}
 	config.RouterPolicy = annotations[routerPolicyAnnotation]
 	if router != nil {
-		routerPod := readPodConfig("", &router.Spec.Template)
-		routerRole := roleConfig{Name: roleRouter, Pods: []podConfig{routerPod}}
-		if router.Spec.Replicas != nil {
-			routerRole.Replicas = *router.Spec.Replicas
-		}
+		routerRole := readRouterConfig(router)
 		config.Roles = append(config.Roles, routerRole)
-		config.RouterPolicy = argValue(routerPod.Args, "--policy")
+		config.RouterPolicy = argValue(routerRole.Pods[0].Args, "--policy")
 	}
 	return nil
+}
+
+// readRouterConfig reads a router from its first container: the engine
+// router, or the llm-d Router's endpoint picker.
+func readRouterConfig(router *appsv1.Deployment) roleConfig {
+	role := roleConfig{Name: roleRouter, Pods: []podConfig{readPodConfig("", &router.Spec.Template)}}
+	if router.Spec.Replicas != nil {
+		role.Replicas = *router.Spec.Replicas
+	}
+	return role
 }
 
 // readRoleConfig reads a spec holding replicas and a leaderWorkerTemplate:
@@ -214,22 +225,28 @@ func readEnvVar(item corev1.EnvVar) configEnvVar {
 }
 
 // maskArgs masks the values of sensitive flags, given as "--flag value" or
-// "--flag=value". A flag followed by another flag has no value to mask.
+// "--flag=value". A flag followed by another flag has no value to mask, and
+// true or false switches a setting rather than holding a secret, as in
+// --metrics-endpoint-auth=false.
 func maskArgs(args []string) []string {
 	masked := make([]string, 0, len(args))
 	for i, arg := range args {
-		name, _, inline := strings.Cut(arg, "=")
+		name, value, inline := strings.Cut(arg, "=")
 		switch {
-		case inline && strings.HasPrefix(name, "-") && isSensitiveFlag(name):
+		case inline && strings.HasPrefix(name, "-") && isSensitiveFlag(name) && !isSwitch(value):
 			masked = append(masked, name+"="+maskedValue)
 		case i > 0 && strings.HasPrefix(args[i-1], "-") && !strings.Contains(args[i-1], "=") &&
-			isSensitiveFlag(args[i-1]) && !strings.HasPrefix(arg, "--"):
+			isSensitiveFlag(args[i-1]) && !strings.HasPrefix(arg, "--") && !isSwitch(arg):
 			masked = append(masked, maskedValue)
 		default:
 			masked = append(masked, arg)
 		}
 	}
 	return masked
+}
+
+func isSwitch(value string) bool {
+	return strings.EqualFold(value, "true") || strings.EqualFold(value, "false")
 }
 
 // isSensitiveFlag splits flag names at dots too, which vLLM takes to set one

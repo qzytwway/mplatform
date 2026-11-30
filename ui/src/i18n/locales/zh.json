@@ -2345,6 +2345,34 @@
       "roleImagesDiffer": "Prefill 与 Decode 使用了不同的镜像。KV 传输要求两侧推理引擎版本一致。",
       "roleImagesMustMatchVLLM": "vLLM 下 Prefill 与 Decode 必须使用相同镜像，否则创建会被拒绝。",
       "routerCacheWarning": "各路由副本的缓存树不共享，多于一个副本时缓存命中率会下降。",
+      "routing": "请求路由",
+      "routings": {
+        "default": "Service 负载均衡",
+        "defaultPD": "引擎自带路由",
+        "llm-d": "llm-d（InferencePool）"
+      },
+      "routingHints": {
+        "default": "请求经服务的 Kubernetes Service 到达各副本的 Leader，按连接平均分配，不看请求内容。",
+        "defaultPD": "由引擎自带的路由（SGLang Router 或 vLLM Router）给 Prefill 和 Decode 配对，按上面的路由设置运行。",
+        "llm-d": "llm-d 路由（llm-d v1.0.0）把每个请求发给缓存了最多提示词前缀、负载最轻的服务器；PD 分离时同时挑选 Prefill 和 Decode 服务器。它的 InferencePool 登记了服务的全部服务 Pod。"
+      },
+      "routingBlockers": {
+        "noInferencePool": "未安装 InferencePool CRD"
+      },
+      "inferencePoolInstall": "llm-d 路由需要 InferencePool CRD，平台不会自动安装。集群管理员可以用下面的命令安装：",
+      "llmdImages": {
+        "eppImage": "调度器（EPP）镜像",
+        "proxyImage": "代理（Envoy）镜像",
+        "sidecarImage": "Decode 路由代理镜像"
+      },
+      "llmdImageHints": {
+        "eppImage": "llm-d 路由的调度器。留空使用默认镜像；离线集群需要准备它的镜像。",
+        "proxyImage": "Envoy，把每个请求转发给调度器选中的服务器。留空使用默认镜像。",
+        "sidecarImage": "运行在每个 Decode 服务器旁边，先让选中的 Prefill 服务器处理提示词。留空使用默认镜像。"
+      },
+      "llmdRouterNote": "llm-d 路由只运行 1 个副本，这样它能看到所有服务器的缓存和负载。它重启时（例如修改配置后）请求会短暂失败。",
+      "llmdRouterFixed": "llm-d 路由固定运行 1 个副本，不在这里伸缩。",
+      "llmdHostNetwork": "PD 分离的 llm-d 路由不能使用主机网络：否则能连到节点的任何人都可以借 Decode 旁的路由代理转发请求。请把 RDMA 网络改为“设备插件”。",
       "transferBackendNeedsRDMA": "Mooncake (RDMA) 需要 RDMA 网络。请在下方配置，或改用 Mooncake (TCP)。",
       "roleEnvHint": "每行一个 KEY=VALUE，追加在服务级环境变量之后；与服务级同名的变量以这里为准。",
       "inheritService": "沿用服务设置",
@@ -2386,7 +2414,8 @@
       "sections": {
         "network": "网络",
         "engine": "引擎参数",
-        "advanced": "高级配置"
+        "advanced": "高级配置",
+        "routing": "请求路由"
       },
       "engine": {
         "engineDefault": "引擎默认",
@@ -2461,7 +2490,7 @@
       "editDescription": "修改服务的部署配置，Pod 会按新配置重建。",
       "editWarning": "保存后会逐个副本重建 Pod；只有 1 个副本的服务在新 Pod 就绪前会中断服务。直接在工作负载 YAML 里做的改动会被覆盖。",
       "editPDWarning": "滚动更新期间，新旧版本的 Prefill 和 Decode 会同时提供服务。vLLM 不能在不同版本之间传输 KV，更新完成前请求可能失败。",
-      "editLockedHint": "名称、命名空间、模型、推理引擎和部署模式不能修改；需要改这些请新建服务。",
+      "editLockedHint": "名称、命名空间、模型、推理引擎、部署模式和请求路由不能修改；需要改这些请新建服务。",
       "editReplicasHint": "副本数通过“伸缩”调整，修改时保持不变。",
       "notEditable": "该服务创建于支持修改之前，不能修改；如需修改请删除后重建。"
     },

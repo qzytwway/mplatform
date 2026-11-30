@@ -41,6 +41,7 @@ MPlatform 是一个轻量的 Kubernetes 管理平台，后端用 Go，前端用 
   - **单机**：一个 Pod 跑一个副本，可指定节点。
   - **多机**：基于 LeaderWorkerSet，一个副本跨多台机器，自动设置张量并行 / 流水线并行参数。
   - **PD 分离**：基于 DisaggregatedSet，Prefill 和 Decode 分别设置副本数、节点数、GPU、镜像、资源、参数、环境变量和调度；单个 P 或 D 也可以跨多台机器。KV 传输支持 Mooncake（RDMA / TCP）和 NIXL，路由使用 SGLang Router 或 vLLM Router，可多副本、可选路由策略。
+- **llm-d 路由（可选）**：创建服务时把“请求路由”选为 llm-d，平台会为服务创建 InferencePool 和 llm-d 路由器（调度器加 Envoy，即 llm-d v1.0.0 的独立模式），按提示词前缀的缓存命中和负载挑选副本。PD 分离时由它同时挑选 Prefill 和 Decode，Decode Pod 旁会加上 llm-d 的路由代理，vLLM 和 SGLang 都支持。llm-d 路由器固定 1 个副本。集群需要先安装 InferencePool CRD；PD 分离还要求 Kubernetes 1.29 及以上，且 RDMA 不能用主机网络模式，见[llm-d 路由的准备](#llm-d-路由的准备)。这项功能还没有在真实 GPU 集群上验证过，设计取舍见 [ADR 0001](docs/adr/0001-llm-d-routing.md)。
 - **网络**：多机和 PD 服务可通过 RDMA 设备插件（可选 Multus 网络）或主机网络使用 RDMA。
 - **调度**：节点标签、容忍、优先级类，PD 的 P / D 可以分别设置。
 - **运维**：创建后可在界面修改配置并滚动更新；按副本或按 P / D / 路由分别伸缩；推理引擎卡死时由存活探针自动重启。
@@ -251,6 +252,20 @@ kubectl rollout restart deployment/mplatform --namespace mplatform-system
 平台按名称读取 chart，本地仓库里同名的 chart 有多个版本时用最新的一个。其他版本也能安装，但没有和平台一起验证过，安装界面会标出“未验证版本”。GPU Operator 用官方 chart 也能装上，但 Prometheus 采集不到 GPU 指标，GPU 面板会是空的，所以要用定制版：仓库里已经放了一份，换版本时用 `make gpu-operator-chart` 重新构建，详见 [charts/addons/gpu-operator](charts/addons/gpu-operator/README.md)。
 
 然后进入“模型服务”，按顺序安装 GPU 组件和 LeaderWorkerSet、登记模型、创建推理服务；需要对外提供接口时再安装网关并发布服务。
+
+### llm-d 路由的准备
+
+平台不自带 InferencePool CRD，也不会替你安装。要用 llm-d 路由，先由集群管理员安装 llm-d v1.0.0 对应的版本：
+
+```bash
+kubectl apply -f https://github.com/kubernetes-sigs/gateway-api-inference-extension/releases/download/v1.6.2/v1-manifests.yaml
+```
+
+llm-d 路由用到的镜像如下。离线环境要先同步它们，再在创建服务时把镜像地址改成内网地址：
+
+- 调度器：`ghcr.io/llm-d/llm-d-router-endpoint-picker:v1.0.0`
+- 代理：`docker.io/envoyproxy/envoy:distroless-v1.33.2`
+- Decode 路由代理（仅 PD 分离）：`ghcr.io/llm-d/llm-d-router-disagg-sidecar:v1.0.0`
 
 ### 离线环境
 

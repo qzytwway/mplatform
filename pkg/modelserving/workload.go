@@ -116,6 +116,7 @@ func workloadMeta(req *serviceRequest, served *model.ServedModel) (metav1.Object
 		pd.RouterImage = ""
 		recorded.PD = &pd
 	}
+	recorded.LLMD = recordedLLMD(req.LLMD)
 	request, err := json.Marshal(recorded)
 	if err != nil {
 		return metav1.ObjectMeta{}, err
@@ -131,6 +132,9 @@ func workloadMeta(req *serviceRequest, served *model.ServedModel) (metav1.Object
 	}
 	if req.RDMA != nil {
 		annotations[rdmaAnnotation] = req.RDMA.Mode
+	}
+	if req.routedByLLMD() {
+		annotations[routingAnnotation] = routingLLMD
 	}
 	// Empty values are kept: they tell an unset setting from an old workload.
 	if req.PD != nil {
@@ -169,6 +173,10 @@ func runtimePodTemplate(req *serviceRequest, served *model.ServedModel, storage 
 	if served.SourceType == sourceTypeS3 {
 		podSpec.InitContainers = []corev1.Container{downloaderContainer(req, served, storage)}
 	}
+	// Only a group's leader serves requests, so only it needs the proxy.
+	if pdRole == roleDecode && req.routedByLLMD() && !worker {
+		podSpec.InitContainers = append(podSpec.InitContainers, routingProxy(req))
+	}
 	podSpec.NodeSelector = map[string]string{}
 	maps.Copy(podSpec.NodeSelector, req.NodeSelector)
 	// The node picked in single mode wins over a hostname in the selector.
@@ -191,6 +199,7 @@ func runtimePodTemplate(req *serviceRequest, served *model.ServedModel, storage 
 	if pdRole != "" {
 		labels[roleLabel] = pdRole
 	}
+	maps.Copy(labels, llmdPodLabels(req, pdRole))
 	if pdRole == rolePrefill {
 		maps.Copy(annotations, req.engine().prefillAnnotations)
 	}
@@ -210,7 +219,7 @@ func runtimeContainer(req *serviceRequest, served *model.ServedModel, pdRole str
 		Image:           req.Image,
 		Command:         engine.command,
 		Args:            append(runtimeArgs(req, served, pdRole, worker), req.ExtraArgs...),
-		Env:             runtimeEnv(req),
+		Env:             mergeEnv(append(llmdEnv(req, pdRole), runtimeEnv(req)...)),
 		Resources:       runtimeResources(req),
 		SecurityContext: rdmaSecurityContext(req.RDMA),
 		VolumeMounts: []corev1.VolumeMount{
@@ -228,11 +237,13 @@ func runtimeContainer(req *serviceRequest, served *model.ServedModel, pdRole str
 		}
 		return container
 	}
+	port := enginePort(req, pdRole)
 	healthProbe := corev1.ProbeHandler{
-		HTTPGet: &corev1.HTTPGetAction{Path: "/health", Port: intstr.FromInt32(servingPort)},
+		HTTPGet: &corev1.HTTPGetAction{Path: "/health", Port: intstr.FromInt32(port)},
 	}
 	healthTimeout := engine.healthTimeoutSeconds
-	container.Ports = []corev1.ContainerPort{{Name: "http", ContainerPort: servingPort}}
+	// The PodMonitor scrapes the engine by this port's name.
+	container.Ports = []corev1.ContainerPort{{Name: "http", ContainerPort: port}}
 	if pdRole != "" {
 		container.Ports = append(container.Ports, engine.pdPorts...)
 	}
@@ -262,7 +273,7 @@ func runtimeArgs(req *serviceRequest, served *model.ServedModel, pdRole string, 
 	engine := req.engine()
 	args := append(slices.Clone(engine.modelFlags), modelMountRoot+served.Name, "--served-model-name", served.Name)
 	if !worker {
-		args = append(args, "--host", "0.0.0.0", "--port", fmt.Sprint(servingPort))
+		args = append(args, "--host", "0.0.0.0", "--port", fmt.Sprint(enginePort(req, pdRole)))
 		args = append(args, engine.metricsArgs...)
 	}
 	// In the node network the health check of a worker moves to the port it
@@ -457,11 +468,11 @@ func buildStorageSecret(req *serviceRequest, storage *model.ModelStorage) *corev
 	}
 }
 
-// buildService exposes the pods that serve the OpenAI API: the router in pd
-// mode, otherwise the leader of every group.
+// buildService exposes the pods that serve the OpenAI API: the router of a
+// service that runs one, otherwise the leader of every group.
 func buildService(req *serviceRequest) *corev1.Service {
 	selector := serviceLabels(req.Name)
-	if req.Mode == modePD {
+	if req.runsRouter() {
 		selector[roleLabel] = roleRouter
 	} else {
 		selector[lwsWorkerIndexLabel] = "0"

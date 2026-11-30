@@ -193,7 +193,7 @@ func GetServiceDetail(ctx context.Context, cs *cluster.ClientSet, namespace, nam
 		return nil, ErrServiceNotFound
 	}
 	var router *appsv1.Deployment
-	if isDisaggregated(workload) {
+	if hasRouter(workload) {
 		if router, err = getRouter(ctx, cs, workload); err != nil {
 			return nil, err
 		}
@@ -313,12 +313,18 @@ func admitService(ctx context.Context, cs *cluster.ClientSet, req *serviceReques
 	if err != nil {
 		return "", status, err
 	}
+	if status, err := requireLLMD(ctx, cs, req); err != nil {
+		return "", status, err
+	}
 	workloads, err := listWorkloads(ctx, cs, req.Namespace)
 	if err != nil {
 		return "", http.StatusInternalServerError, err
 	}
 	if other := groupNameConflict(req, workloads); other != "" {
 		return "", http.StatusConflict, fmt.Errorf("name %s clashes with inference service %s in this namespace: the pods and Services of each group are named <service>-<group index>", req.Name, other)
+	}
+	if other := routerNameConflict(req, workloads); other != "" {
+		return "", http.StatusConflict, fmt.Errorf("name %s clashes with inference service %s in this namespace: the router Service of a service routed by llm-d is named <service>-router", req.Name, other)
 	}
 	if status, err := requireServiceResources(ctx, cs, req, served); err != nil {
 		return "", status, err
@@ -485,6 +491,10 @@ func (h *Handler) ScaleService(c *gin.Context) {
 	var req scaleRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	if req.RouterReplicas != nil && isRoutedByLLMD(workload) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "the llm-d router runs a single replica, which keeps the whole picture of its pool"})
 		return
 	}
 	scaled, err := scaleWorkload(workload, &req)

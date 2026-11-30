@@ -433,6 +433,11 @@ func TestMaskArgs(t *testing.T) {
 			args: []string{"--enable-auth", "--port", "8000", "--api-key", "-negative"},
 			want: []string{"--enable-auth", "--port", "8000", "--api-key", maskedValue},
 		},
+		{
+			name: "switches stay readable",
+			args: []string{"--metrics-endpoint-auth=false", "--enable-auth", "True", "--api-key", "true-secret"},
+			want: []string{"--metrics-endpoint-auth=false", "--enable-auth", "True", "--api-key", maskedValue},
+		},
 		{name: "a sensitive flag at the end", args: []string{"--api-key"}, want: []string{"--api-key"}},
 		{name: "none", args: nil, want: []string{}},
 	}

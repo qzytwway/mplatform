@@ -174,3 +174,58 @@ func TestDescribeReportsTheInitContainerErrorsOfAPodStuckInInit(t *testing.T) {
 		"init container model-downloader: fatal error: An error occurred (AccessDenied) when calling the ListObjectsV2 operation: Access Denied",
 	}})
 }
+
+func TestDescribeReadsEachFailingContainerOfTheLLMDRouter(t *testing.T) {
+	router := servicePod("qwen-router-5d8f", "qwen", "", "", false, 0)
+	delete(router.Labels, "leaderworkerset.sigs.k8s.io/group-index")
+	delete(router.Labels, "leaderworkerset.sigs.k8s.io/worker-index")
+	router.Labels["model-serving.mplatform.io/role"] = "router"
+	router.Spec.Containers = []corev1.Container{{Name: "epp"}, {Name: "envoy"}}
+	router.Status.ContainerStatuses = []corev1.ContainerStatus{
+		{Name: "epp", RestartCount: 2},
+		{Name: "envoy", Ready: true},
+	}
+	fc := newInferenceServiceCluster(t, lwsService("qwen", "single", 1, 1, 1), router)
+	fc.logs["qwen-router-5d8f/epp/previous"] = `{"level":"error","msg":"failed to get InferencePool default/qwen"}` + "\n"
+
+	got := describeInferenceService(t, fc, "qwen")
+
+	assertJSON(t, got, "engineLogErrors", map[string]any{"qwen-router-5d8f": []any{
+		`container epp: {"level":"error","msg":"failed to get InferencePool default/qwen"}`,
+	}})
+}
+
+func TestDescribeReadsARestartedSidecarAndItsEngine(t *testing.T) {
+	decode := servicePod("qwen-pd-decode-0", "qwen", "0", "0", false, 0)
+	always := corev1.ContainerRestartPolicyAlways
+	decode.Spec.InitContainers = []corev1.Container{{Name: "routing-proxy", RestartPolicy: &always}}
+	decode.Status.InitContainerStatuses = []corev1.ContainerStatus{{Name: "routing-proxy", Ready: true, RestartCount: 1}}
+	fc := newInferenceServiceCluster(t, lwsService("qwen", "single", 1, 1, 0), decode)
+	fc.logs["qwen-pd-decode-0/routing-proxy/previous"] = "ERROR: prefill request to 10.0.0.7:8000 failed\n"
+	fc.logs["qwen-pd-decode-0"] = "ERROR: NIXL handshake with prefill failed\n"
+
+	got := describeInferenceService(t, fc, "qwen")
+
+	// The sidecar's last run, and the Engine's current one: it never restarted.
+	assertJSON(t, got, "engineLogErrors", map[string]any{"qwen-pd-decode-0": []any{
+		"sidecar routing-proxy: ERROR: prefill request to 10.0.0.7:8000 failed",
+		"ERROR: NIXL handshake with prefill failed",
+	}})
+}
+
+func TestDescribeReadsNoLogOfAnUnscheduledRouter(t *testing.T) {
+	router := servicePod("qwen-router-5d8f", "qwen", "", "", false, 0)
+	delete(router.Labels, "leaderworkerset.sigs.k8s.io/group-index")
+	delete(router.Labels, "leaderworkerset.sigs.k8s.io/worker-index")
+	router.Status.Phase = corev1.PodPending
+	router.Spec.Containers = []corev1.Container{{Name: "epp"}, {Name: "envoy"}}
+	router.Status.ContainerStatuses = nil
+	fc := newInferenceServiceCluster(t, lwsService("qwen", "single", 1, 1, 1), router)
+
+	got := describeInferenceService(t, fc, "qwen")
+
+	// Its events say why it is pending; its containers have no logs yet.
+	if logs, ok := got["engineLogErrors"]; ok {
+		t.Fatalf("want no log lines of a pod not scheduled yet, got %#v", logs)
+	}
+}
