@@ -1,6 +1,7 @@
 package helmutil
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/qzytwway/mplatform/pkg/model"
@@ -8,9 +9,12 @@ import (
 )
 
 func TestLoadRepositoryCatalogFromOCIRepository(t *testing.T) {
+	server := newFakeOCIRegistry(t)
+	defer server.Close()
 	repository := model.HelmRepository{
-		Name: "mplatform",
-		URL:  "oci://ghcr.io/qzytwway/charts/mplatform",
+		Name:      "mplatform",
+		URL:       "oci://" + strings.TrimPrefix(server.URL, "http://") + "/charts/mplatform",
+		PlainHTTP: true,
 	}
 
 	indexFile, err := LoadRepositoryCatalog(repository)
