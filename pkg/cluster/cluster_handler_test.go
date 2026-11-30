@@ -90,7 +90,7 @@ func TestClusterConfigurationLifecyclePreservesSecretsAndDefault(t *testing.T) {
 }
 
 func TestGetClustersFiltersByAccessAndSortsFailures(t *testing.T) {
-	gin.SetMode(gin.TestMode)
+	setupClusterHandlerTestDB(t)
 	manager := &ClusterManager{
 		clusters: map[string]*ClientSet{
 			"secret": {Name: "secret", Version: "v1.35.0"},
