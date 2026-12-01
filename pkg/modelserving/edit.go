@@ -96,15 +96,12 @@ func (h *Handler) UpdateService(c *gin.Context) {
 		return
 	}
 	keepReplicas(&req, workload)
-	objects, built, err := buildServiceObjects(&req, served, storage)
-	if err == nil {
-		objects, err = withPodMonitor(ctx, cs, &req, objects)
-	}
+	composed, err := composeService(ctx, cs, &req, served, storage)
 	if err != nil {
 		c.JSON(createErrorStatus(err), gin.H{"error": err.Error()})
 		return
 	}
-	updated, err := applyEdit(c, cs, crd, workload, router, objects, built)
+	updated, err := applyEdit(c, cs, crd, workload, router, composed)
 	if err != nil {
 		c.JSON(createErrorStatus(err), gin.H{"error": err.Error()})
 		return
@@ -190,25 +187,24 @@ func parseEdit(c *gin.Context, workload *unstructured.Unstructured) (serviceRequ
 // Secret before the workload whose new pods read it, then the router. A
 // service without a PodMonitor, such as one created before its CRD was
 // installed, gets one; an existing one is left as it is.
-func applyEdit(c *gin.Context, cs *cluster.ClientSet, crd string, workload *unstructured.Unstructured, router *appsv1.Deployment, objects []client.Object, built *unstructured.Unstructured) (*unstructured.Unstructured, error) {
+func applyEdit(c *gin.Context, cs *cluster.ClientSet, crd string, workload *unstructured.Unstructured, router *appsv1.Deployment, composed *composedService) (*unstructured.Unstructured, error) {
 	ctx := c.Request.Context()
-	for _, object := range objects {
-		if secret, ok := object.(*corev1.Secret); ok {
-			if err := refreshSecret(ctx, cs, secret); err != nil {
-				return nil, err
-			}
-		}
-		if reference, ok := object.(*unstructured.Unstructured); ok && reference.GroupVersionKind() == datasetGVK {
-			if err := ensureDatasetReference(ctx, cs, reference); err != nil {
-				return nil, err
-			}
-		}
-		if monitor, ok := object.(*unstructured.Unstructured); ok && monitor.GroupVersionKind() == podMonitorGVK {
-			if err := cs.K8sClient.Create(ctx, monitor); err != nil && !apierrors.IsAlreadyExists(err) {
-				return nil, err
-			}
+	if composed.storageSecret != nil {
+		if err := refreshSecret(ctx, cs, composed.storageSecret); err != nil {
+			return nil, err
 		}
 	}
+	if composed.datasetReference != nil {
+		if err := ensureDatasetReference(ctx, cs, composed.datasetReference); err != nil {
+			return nil, err
+		}
+	}
+	if composed.podMonitor != nil {
+		if err := cs.K8sClient.Create(ctx, composed.podMonitor); err != nil && !apierrors.IsAlreadyExists(err) {
+			return nil, err
+		}
+	}
+	built := composed.workload
 	// The new spec replaces the old one whole; annotations other than the
 	// platform's, such as the gateway's, are kept.
 	updated := workload.DeepCopy()
@@ -223,10 +219,8 @@ func applyEdit(c *gin.Context, cs *cluster.ClientSet, crd string, workload *unst
 	}
 	// A patch, since the router read from the informer cache may be stale.
 	edited := router.DeepCopy()
-	for _, object := range objects {
-		if deployment, ok := object.(*appsv1.Deployment); ok {
-			edited.Spec.Template = deployment.Spec.Template
-		}
+	if composed.router != nil {
+		edited.Spec.Template = composed.router.Spec.Template
 	}
 	if err := cs.K8sClient.Patch(ctx, edited, client.MergeFrom(router)); err != nil {
 		updatedPart := "prefill and decode were"

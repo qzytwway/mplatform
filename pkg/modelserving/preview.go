@@ -5,7 +5,6 @@ import (
 	"net/http"
 
 	"github.com/gin-gonic/gin"
-	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -44,26 +43,17 @@ func (h *Handler) PreviewService(c *gin.Context) {
 		c.JSON(status, gin.H{"error": err.Error()})
 		return
 	}
-	objects, workload, err := buildServiceObjects(&req, served, storage)
-	if err == nil {
-		objects, err = withPodMonitor(ctx, cs, &req, objects)
-	}
+	composed, err := composeService(ctx, cs, &req, served, storage)
 	if err != nil {
 		c.JSON(createErrorStatus(err), gin.H{"error": err.Error()})
 		return
 	}
-	var router *appsv1.Deployment
-	for _, object := range objects {
-		if deployment, ok := object.(*appsv1.Deployment); ok {
-			router = deployment
-		}
-	}
-	config, err := readDeploymentConfig(workload, router)
+	config, err := readDeploymentConfig(composed.workload, composed.router)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
-	resources, err := renderObjects(cs.K8sClient, objects)
+	resources, err := renderObjects(cs.K8sClient, composed.objects)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
