@@ -45,6 +45,10 @@ _Avoid_: PD mode, P/D split
 A part of an Inference Service with its own Replica count: Prefill and Decode under PD disaggregation, otherwise a single default Role, plus the Router of a service that runs one.
 _Avoid_: Component
 
+**RDMA**:
+The fast network between a cluster's GPU nodes. It belongs to the cluster, not to an Inference Service: a service whose Replicas or Roles span nodes uses it where the cluster has it and the plain network elsewhere, and shows which. Nobody chooses it for a service.
+_Avoid_: RDMA mode, RDMA setting, network setting (of a service)
+
 **Routing**:
 How requests reach an Inference Service's Replicas: its Kubernetes Service spreads them, or the llm-d Router picks one for each request. PD disaggregation is always routed by the llm-d Router, which pairs prefill and decode.
 _Avoid_: Load balancing, scheduling
