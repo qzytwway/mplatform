@@ -305,6 +305,12 @@ describe('ServiceConfigForm when editing', () => {
     ).toBeVisible()
   })
 
+  it('says nothing of the cluster network, as an edit keeps the service on its own', () => {
+    expect(
+      screen.queryByText('modelServing.services.networkPlain')
+    ).not.toBeInTheDocument()
+  })
+
   it('saves the edited request under the service name', async () => {
     fireEvent.change(imageInput()!, { target: { value: 'my/sglang:next' } })
     // Nothing is scheduled yet, so the section starts closed.

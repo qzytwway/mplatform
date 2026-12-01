@@ -524,7 +524,9 @@ export function ServiceConfigForm({
               )}
             </div>
           </FormGroup>
-          {mode !== 'single' && (
+          {/* An edit keeps the network the service was created with, which
+              its detail page shows. */}
+          {mode !== 'single' && !editing && (
             <FormGroup title={t('modelServing.services.sections.network')}>
               {/* Not a choice: the cluster's network decides it. */}
               <p className="text-sm text-muted-foreground">

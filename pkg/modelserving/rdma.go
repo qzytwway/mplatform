@@ -51,7 +51,7 @@ func clusterRDMA(ctx context.Context, cs *cluster.ClientSet) (string, error) {
 	return slices.Min(shared), nil
 }
 
-// useClusterRDMA gives a request that spans nodes and names no RDMA the
+// useClusterRDMA gives a new request that spans nodes and names no RDMA the
 // cluster's. A request does not choose its network: it runs over RDMA where
 // the cluster has it and over the plain network elsewhere.
 func useClusterRDMA(ctx context.Context, cs *cluster.ClientSet, body *serviceRequest) error {

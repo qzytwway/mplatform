@@ -80,7 +80,7 @@ func (h *Handler) UpdateService(c *gin.Context) {
 		return
 	}
 	workload, crd, router := existing.workload, existing.crd, existing.router
-	req, served, storage, status, err := parseEdit(c, cs, workload)
+	req, served, storage, status, err := parseEdit(c, workload)
 	if err != nil {
 		c.JSON(status, gin.H{"error": err.Error()})
 		return
@@ -117,9 +117,27 @@ func (h *Handler) UpdateService(c *gin.Context) {
 	c.JSON(http.StatusOK, service)
 }
 
+// keepNetwork gives an edit that names no RDMA or KV transfer the ones the
+// service was created with: an edit does not move a running service to
+// another network, whatever the cluster has by now.
+func keepNetwork(body, stored *serviceRequest) {
+	if body.RDMA == nil {
+		body.RDMA = stored.RDMA
+	}
+	if body.PD == nil || stored.PD == nil {
+		return
+	}
+	if body.PD.TransferBackend == "" {
+		body.PD.TransferBackend = stored.PD.TransferBackend
+	}
+	if body.PD.IBDevices == "" {
+		body.PD.IBDevices = stored.PD.IBDevices
+	}
+}
+
 // parseEdit reads the edited request of a service with the model it serves,
 // returning the response status for errors.
-func parseEdit(c *gin.Context, cs *cluster.ClientSet, workload *unstructured.Unstructured) (serviceRequest, *model.ServedModel, *model.ModelStorage, int, error) {
+func parseEdit(c *gin.Context, workload *unstructured.Unstructured) (serviceRequest, *model.ServedModel, *model.ModelStorage, int, error) {
 	stored, err := storedRequest(workload)
 	if err != nil {
 		return serviceRequest{}, nil, nil, http.StatusInternalServerError, err
@@ -132,9 +150,7 @@ func parseEdit(c *gin.Context, cs *cluster.ClientSet, workload *unstructured.Uns
 		return serviceRequest{}, nil, nil, http.StatusBadRequest, err
 	}
 	body.Name, body.Namespace = workload.GetName(), workload.GetNamespace()
-	if err := useClusterRDMA(c.Request.Context(), cs, &body); err != nil {
-		return serviceRequest{}, nil, nil, http.StatusInternalServerError, err
-	}
+	keepNetwork(&body, stored)
 	// Replicas stay as scaled, which UpdateService sets after parsing; any
 	// count passes here, even when the service is scaled to zero.
 	body.Replicas = 1
