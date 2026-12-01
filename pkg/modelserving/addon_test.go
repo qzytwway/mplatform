@@ -32,6 +32,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	clientgofake "k8s.io/client-go/kubernetes/fake"
 	"k8s.io/client-go/rest"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
@@ -40,19 +41,19 @@ import (
 // addonOperator is the user the add-on requests run as.
 const addonOperator = 7
 
-// useMemoryHelm keeps the releases add-on code installs in memory, one Helm
-// configuration per namespace like the cluster's own storage, until the test
-// ends. Tests using it must not run in parallel.
+// useMemoryHelm keeps the releases add-on code installs in memory until the
+// test ends, the way the cluster keeps them: encoded in Secrets, so their
+// values read back with JSON's types, with one Helm configuration per
+// namespace. Tests using it must not run in parallel.
 func useMemoryHelm(t *testing.T) {
 	t.Helper()
+	secrets := clientgofake.NewClientset().CoreV1()
 	configs := map[string]*action.Configuration{}
 	previous := newActionConfig
 	newActionConfig = func(_ *rest.Config, namespace string) (*action.Configuration, error) {
 		if configs[namespace] == nil {
-			releases := driver.NewMemory()
-			releases.SetNamespace(namespace)
 			configs[namespace] = &action.Configuration{
-				Releases:     storage.Init(releases),
+				Releases:     storage.Init(driver.NewSecrets(secrets.Secrets(namespace))),
 				KubeClient:   &kubefake.PrintingKubeClient{Out: io.Discard},
 				Capabilities: chartcommon.DefaultCapabilities,
 			}
