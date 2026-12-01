@@ -73,6 +73,27 @@ describe('changeEngine', () => {
     expect(next.modeValues.transferBackend).toBe('mooncake-tcp')
   })
 
+  it('moves to the image of the Engine for the Deployment Mode', () => {
+    const values = sglang({ mode: 'pd' })
+
+    expect(changeEngine(values, SGLANG_ENGINE, VLLM_ENGINE).image).toBe(
+      'vllm/vllm-openai:v0.33.0'
+    )
+  })
+
+  it('replaces a transfer backend the other Engine may not have', () => {
+    const base = sglang()
+    const values: ServiceFormValues = {
+      ...base,
+      modeValues: { ...base.modeValues, transferBackend: 'mooncake' },
+    }
+
+    expect(
+      changeEngine(values, SGLANG_ENGINE, VLLM_ENGINE).modeValues
+        .transferBackend
+    ).toBe('nixl')
+  })
+
   it('keeps an image that was edited', () => {
     const values = vllm({ image: 'my/engine:dev' })
 
@@ -141,21 +162,22 @@ describe('changeNetwork', () => {
     expect(next.modeValues.transferBackend).toBe('nixl')
   })
 
-  it('keeps the transfer backend when RDMA stays on', () => {
+  it('keeps the RDMA transfer backend while RDMA stays on', () => {
     const base = sglang()
     const values: ServiceFormValues = {
       ...base,
       networkValues: withRDMA(base, 'device-plugin'),
-      modeValues: { ...base.modeValues, transferBackend: 'mooncake-tcp' },
+      modeValues: { ...base.modeValues, transferBackend: 'mooncake' },
     }
 
     const next = changeNetwork(values, SGLANG_ENGINE, {
       ...values.networkValues,
+      rdma: 'host',
       resource: 'rdma/hca',
     })
 
     expect(next.networkValues.resource).toBe('rdma/hca')
-    expect(next.modeValues.transferBackend).toBe('mooncake-tcp')
+    expect(next.modeValues.transferBackend).toBe('mooncake')
   })
 })
 
@@ -193,7 +215,16 @@ describe('changeModel', () => {
     expect(next.reasoningParser).toBe('')
   })
 
-  it('leaves PD in a cluster that cannot run it', () => {
+  it('falls back from multi-node keeping an image that was edited', () => {
+    const values = vllm({ mode: 'multi', image: 'my/vllm:dev' })
+
+    const next = changeModel(values, VLLM_ENGINE, '7', 'embedding', STATUS)
+
+    expect(next.mode).toBe('single')
+    expect(next.image).toBe('my/vllm:dev')
+  })
+
+  it('falls back from PD in a cluster that cannot run it', () => {
     const values = sglang({ mode: 'pd' })
 
     const next = changeModel(values, SGLANG_ENGINE, '7', 'chat', {
@@ -204,7 +235,7 @@ describe('changeModel', () => {
     expect(next.mode).toBe('single')
   })
 
-  it('leaves llm-d routing in a cluster without its InferencePool', () => {
+  it('falls back from llm-d routing without its InferencePool', () => {
     const values = sglang({ routing: 'llm-d' })
 
     const next = changeModel(values, SGLANG_ENGINE, '7', 'chat', {
@@ -226,6 +257,7 @@ describe('changeGPUType', () => {
 
   it('asks for at least one vGPU', () => {
     expect(changeGPUType(vllm({ gpuCount: '0' }), 'vgpu').gpuCount).toBe('1')
+    expect(changeGPUType(vllm({ gpuCount: '' }), 'vgpu').gpuCount).toBe('1')
     expect(changeGPUType(vllm({ gpuCount: '0' }), 'whole').gpuCount).toBe('0')
     expect(changeGPUType(vllm({ gpuCount: '4' }), 'vgpu').gpuCount).toBe('4')
   })
@@ -251,7 +283,17 @@ describe('what keeps the form from being submitted', () => {
   it('is PD roles on different images with an Engine that needs one', () => {
     const pd = withPrefillImage(complete({ mode: 'pd' }))
 
+    const decodeOnly: ServiceFormValues = {
+      ...complete({ mode: 'pd' }),
+      modeValues: {
+        ...pd.modeValues,
+        prefill: complete().modeValues.prefill,
+        decode: { ...pd.modeValues.decode, image: 'my/decode:dev' },
+      },
+    }
+
     expect(pdRolesNeedOneImage(pd, VLLM_ENGINE)).toBe(true)
+    expect(pdRolesNeedOneImage(decodeOnly, VLLM_ENGINE)).toBe(true)
     expect(isIncomplete(pd, VLLM_ENGINE)).toBe(true)
     expect(pdRolesNeedOneImage(pd, SGLANG_ENGINE)).toBe(false)
     expect(pdRolesNeedOneImage(withPrefillImage(complete()), VLLM_ENGINE)).toBe(

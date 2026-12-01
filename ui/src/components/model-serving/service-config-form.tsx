@@ -13,6 +13,7 @@ import {
   useGPUNodes,
   useModelServingStatus,
   useServedModels,
+  type Engine,
   type GPUMode,
   type InferenceRuntime,
   type InferenceServicePreview,
@@ -108,6 +109,10 @@ export function ServiceConfigForm({
   const { mode, runtime, image, gpuType, modeValues } = values
   const engineOf = (name: InferenceRuntime) =>
     engines.find((item) => item.name === name) ?? engines[0]
+  // Applies a change to the latest values, with the Engine they run.
+  const change = (
+    apply: (current: ServiceFormValues, engine: Engine) => ServiceFormValues
+  ) => setValues((current) => apply(current, engineOf(current.runtime)))
   const engine = engineOf(runtime)
 
   const modelTypeOf = (id: string): ModelType | undefined =>
@@ -241,8 +246,8 @@ export function ServiceConfigForm({
               <Select
                 value={values.modelId}
                 onValueChange={(id) =>
-                  setValues(
-                    changeModel(values, engine, id, modelTypeOf(id), status)
+                  change((current, engine) =>
+                    changeModel(current, engine, id, modelTypeOf(id), status)
                   )
                 }
                 disabled={editing}
@@ -274,9 +279,9 @@ export function ServiceConfigForm({
               <Select
                 value={runtime}
                 onValueChange={(name) =>
-                  setValues(
+                  change((current, engine) =>
                     changeEngine(
-                      values,
+                      current,
                       engine,
                       engineOf(name as InferenceRuntime)
                     )
@@ -310,7 +315,7 @@ export function ServiceConfigForm({
             <ServiceModeFields
               mode={mode}
               onModeChange={(next) =>
-                setValues(changeMode(values, engine, next))
+                change((current, engine) => changeMode(current, engine, next))
               }
               blockers={{
                 single: undefined,
@@ -365,7 +370,7 @@ export function ServiceConfigForm({
                 <Select
                   value={gpuType}
                   onValueChange={(next) =>
-                    setValues(changeGPUType(values, next as GPUMode))
+                    change((current) => changeGPUType(current, next as GPUMode))
                   }
                 >
                   <SelectTrigger id="inference-gpu-type" className="w-full">
@@ -522,7 +527,9 @@ export function ServiceConfigForm({
                 <ServiceNetworkFields
                   values={values.networkValues}
                   onValuesChange={(networkValues) =>
-                    setValues(changeNetwork(values, engine, networkValues))
+                    change((current, engine) =>
+                      changeNetwork(current, engine, networkValues)
+                    )
                   }
                 />
               </div>
