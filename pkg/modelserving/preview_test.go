@@ -30,7 +30,9 @@ func previewCluster(t *testing.T, created *[]string) *cluster.ClientSet {
 			*created = append(*created, fmt.Sprintf("%s/%s/%s.yaml", obj.GetNamespace(), gvk.Kind, obj.GetName()))
 			return c.Create(ctx, obj, opts...)
 		},
-	}, crdObject(lwsCRD), crdObject(disaggregatedSetCRD), metricsPodMonitorCRD())
+	}, crdObject(lwsCRD), crdObject(disaggregatedSetCRD), crdObject(inferencePoolCRD), metricsPodMonitorCRD())
+	// A pd service needs llm-d, whose routing proxy needs sidecar containers.
+	cs.Version = "v1.31.0"
 	return cs
 }
 

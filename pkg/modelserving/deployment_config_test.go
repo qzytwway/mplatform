@@ -220,7 +220,6 @@ func TestReadDeploymentConfigOfOldDisaggregatedSet(t *testing.T) {
 			assert.Equal(t, tt.rdma, config.RDMA)
 			assert.Equal(t, tt.backend, config.TransferBackend)
 			assert.Equal(t, tt.ibDevices, config.IBDevices)
-			assert.Empty(t, config.RouterPolicy)
 			// Without a router there is no router role.
 			require.Len(t, config.Roles, 2)
 			assert.Equal(t, rolePrefill, config.Roles[0].Name)
@@ -297,16 +296,16 @@ func TestReadDeploymentConfigOfVLLMTemplates(t *testing.T) {
 	}
 }
 
-func oldRouter(args ...string) *appsv1.Deployment {
+// editedRouter is a router as someone left it outside the platform.
+func editedRouter(args ...string) *appsv1.Deployment {
 	return &appsv1.Deployment{
-		ObjectMeta: metav1.ObjectMeta{Name: "old-pd-router", Namespace: "default"},
+		ObjectMeta: metav1.ObjectMeta{Name: "edited-pd-router", Namespace: "default"},
 		Spec: appsv1.DeploymentSpec{
 			Replicas: new(int32(2)),
 			Template: corev1.PodTemplateSpec{Spec: corev1.PodSpec{Containers: []corev1.Container{{
-				Name:    roleRouter,
-				Image:   "lmsysorg/sglang-router:v0.2",
-				Command: []string{"python3", "-m", "sglang_router.launch_router"},
-				Args:    args,
+				Name:  "epp",
+				Image: "registry.local/epp:1",
+				Args:  args,
 			}}}},
 		},
 	}
@@ -319,24 +318,23 @@ func TestReadDeploymentConfigOfRouter(t *testing.T) {
 		singlePodRole(containerSpec(nil, nil, limits), nil),
 	)
 
-	config, err := readDeploymentConfig(workload, oldRouter("--pd-disaggregation", "--policy", "cache_aware"))
+	config, err := readDeploymentConfig(workload, editedRouter("--pool-name", "qwen-pd"))
 
 	require.NoError(t, err)
 	require.Len(t, config.Roles, 3)
 	assert.Equal(t, roleConfig{Name: roleRouter, Replicas: 2, Pods: []podConfig{{
-		Image:     "lmsysorg/sglang-router:v0.2",
-		Command:   []string{"python3", "-m", "sglang_router.launch_router"},
-		Args:      []string{"--pd-disaggregation", "--policy", "cache_aware"},
+		Image:     "registry.local/epp:1",
+		Command:   []string{},
+		Args:      []string{"--pool-name", "qwen-pd"},
 		Env:       []configEnvVar{},
 		Resources: []resourceQuantity{},
 	}}}, config.Roles[2])
-	assert.Equal(t, "cache_aware", config.RouterPolicy)
 }
 
 func TestReadDeploymentConfigSources(t *testing.T) {
 	limits := map[string]any{"nvidia.com/gpu": "1"}
-	// The templates say host network, nixl over mlx5_9 and round robin,
-	// while the annotations recorded at creation say otherwise.
+	// The templates say host network and nixl over mlx5_9, while the
+	// annotations recorded at creation say otherwise.
 	edited := map[string]any{"replicas": int64(1), "leaderWorkerTemplate": map[string]any{"size": int64(1), "workerTemplate": map[string]any{
 		"spec": map[string]any{"hostNetwork": true, "containers": []any{containerSpec(
 			[]any{"--disaggregation-transfer-backend", "nixl", "--disaggregation-ib-device", "mlx5_9"}, nil, limits)}},
@@ -345,7 +343,6 @@ func TestReadDeploymentConfigSources(t *testing.T) {
 		rdmaAnnotation:            rdmaModeDevicePlugin,
 		transferBackendAnnotation: transferMooncake,
 		ibDevicesAnnotation:       "mlx5_0",
-		routerPolicyAnnotation:    "cache_aware",
 	}
 	tests := []struct {
 		name    string
@@ -356,19 +353,13 @@ func TestReadDeploymentConfigSources(t *testing.T) {
 		{
 			name:    "templates win but the rdma mode is recorded",
 			prefill: edited,
-			router:  oldRouter("--policy", "round_robin"),
-			want:    deploymentConfig{RDMA: rdmaModeDevicePlugin, TransferBackend: transferNIXL, IBDevices: "mlx5_9", RouterPolicy: "round_robin"},
-		},
-		{
-			name:    "a router without a policy uses the default",
-			prefill: edited,
-			router:  oldRouter("--pd-disaggregation"),
+			router:  editedRouter(),
 			want:    deploymentConfig{RDMA: rdmaModeDevicePlugin, TransferBackend: transferNIXL, IBDevices: "mlx5_9"},
 		},
 		{
 			name:    "annotations fill in missing templates",
 			prefill: map[string]any{"replicas": int64(1)},
-			want:    deploymentConfig{RDMA: rdmaModeDevicePlugin, TransferBackend: transferMooncake, IBDevices: "mlx5_0", RouterPolicy: "cache_aware"},
+			want:    deploymentConfig{RDMA: rdmaModeDevicePlugin, TransferBackend: transferMooncake, IBDevices: "mlx5_0"},
 		},
 	}
 	for _, tt := range tests {
@@ -382,7 +373,6 @@ func TestReadDeploymentConfigSources(t *testing.T) {
 			assert.Equal(t, tt.want.RDMA, config.RDMA)
 			assert.Equal(t, tt.want.TransferBackend, config.TransferBackend)
 			assert.Equal(t, tt.want.IBDevices, config.IBDevices)
-			assert.Equal(t, tt.want.RouterPolicy, config.RouterPolicy)
 		})
 	}
 }
@@ -548,7 +538,6 @@ func TestReadDeploymentConfigOfBuiltServices(t *testing.T) {
 		body.PD.Prefill = pdRoleRequest{Replicas: 1, GroupSize: 2, GPUCount: 8, Image: "my/sglang:prefill", Env: []envVar{{Name: "NCCL_IB_GID_INDEX", Value: "5"}}}
 		body.PD.Decode = pdRoleRequest{Replicas: 2, GroupSize: 1, GPUCount: 4, Memory: "256Gi"}
 		body.PD.TransferBackend = transferMooncakeTCP
-		body.PD.RouterReplicas, body.PD.RouterPolicy = 2, "round_robin"
 		req := parseTestRequest(t, body)
 		workload, err := buildDisaggregatedSet(&req, chatModel(), nil)
 		require.NoError(t, err)
@@ -559,7 +548,6 @@ func TestReadDeploymentConfigOfBuiltServices(t *testing.T) {
 		assert.Equal(t, rdmaModeDevicePlugin, config.RDMA)
 		assert.Equal(t, transferMooncakeTCP, config.TransferBackend)
 		assert.Empty(t, config.IBDevices)
-		assert.Equal(t, "round_robin", config.RouterPolicy)
 		require.Len(t, config.Roles, 3)
 
 		prefill := config.Roles[0]
@@ -588,14 +576,13 @@ func TestReadDeploymentConfigOfBuiltServices(t *testing.T) {
 		assert.Equal(t, "3", envValue(decode.Pods[0].Env, "NCCL_IB_GID_INDEX"))
 
 		router := config.Roles[2]
-		assert.Equal(t, int32(2), router.Replicas)
-		assert.Equal(t, "lmsysorg/sglang-router:latest", router.Pods[0].Image)
+		assert.Equal(t, int32(1), router.Replicas)
+		assert.Equal(t, defaultEPPImage, router.Pods[0].Image)
 	})
 
 	t.Run("vllm pd over nixl", func(t *testing.T) {
 		body := vllmPDBody()
 		body.Env = []envVar{{Name: "UCX_TLS", Value: "tcp,cuda_copy"}}
-		body.PD.RouterPolicy = "power_of_two"
 		req := parseTestRequest(t, body)
 		workload, err := buildDisaggregatedSet(&req, chatModel(), nil)
 		require.NoError(t, err)
@@ -612,21 +599,23 @@ func TestReadDeploymentConfigOfBuiltServices(t *testing.T) {
 			assert.Equal(t, rdmaModeNone, config.RDMA)
 			assert.Equal(t, transferNIXL, config.TransferBackend)
 			assert.Empty(t, config.IBDevices)
-			assert.Equal(t, "power_of_two", config.RouterPolicy)
 			require.Len(t, config.Roles, 3)
 			for _, role := range config.Roles[:2] {
 				require.Len(t, role.Pods, 1)
 				pod := role.Pods[0]
 				assert.Equal(t, vllmPDImage, pod.Image)
 				assert.Equal(t, []string{"vllm", "serve"}, pod.Command)
-				assert.Equal(t, []configEnvVar{
+				env := []configEnvVar{
 					{Name: nixlSideChannelHostEnv, ValueFrom: "fieldRef: status.podIP"},
 					{Name: "UCX_TLS", Value: "tcp,cuda_copy"},
-				}, pod.Env)
+				}
+				// llm-d's routing proxy reuses its connections to prefill servers.
+				if role.Name == rolePrefill {
+					env = append([]configEnvVar{{Name: keepAliveEnv.Name, Value: keepAliveEnv.Value}}, env...)
+				}
+				assert.Equal(t, env, pod.Env)
 			}
-			routerPod := config.Roles[2].Pods[0]
-			assert.Equal(t, vllmEngine.DefaultRouterImage, routerPod.Image)
-			assert.Equal(t, []string{"vllm-router"}, routerPod.Command)
+			assert.Equal(t, defaultEPPImage, config.Roles[2].Pods[0].Image)
 		}
 	})
 }

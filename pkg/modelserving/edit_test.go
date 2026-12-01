@@ -34,9 +34,7 @@ func scaledPDService(t *testing.T, req *serviceRequest) (*unstructured.Unstructu
 	annotations := scaled.GetAnnotations()
 	annotations[publishedAnnotation] = "true"
 	scaled.SetAnnotations(annotations)
-	router := routerDeployment(t, req)
-	router.Spec.Replicas = new(int32(3))
-	return scaled, router
+	return scaled, routerDeployment(t, req)
 }
 
 func TestUpdateServiceHandler(t *testing.T) {
@@ -170,7 +168,6 @@ func TestUpdateServiceHandler(t *testing.T) {
 			edited.Image = "my/sglang:next"
 			edited.Env = []envVar{{Name: "SGLANG_LOG", Value: "debug"}}
 			edited.PD.Prefill.Replicas = 9
-			edited.PD.RouterPolicy = "round_robin"
 			if tt.edit != nil {
 				tt.edit(&edited)
 			}
@@ -192,10 +189,9 @@ func TestUpdateServiceHandler(t *testing.T) {
 			_, prefillPod := groupPods(t, prefill)
 			var storedRouter appsv1.Deployment
 			require.NoError(t, cs.K8sClient.Get(ctx, types.NamespacedName{Namespace: "default", Name: "qwen-pd-router"}, &storedRouter))
-			assert.Equal(t, int32(3), *storedRouter.Spec.Replicas)
+			assert.Equal(t, int32(1), *storedRouter.Spec.Replicas)
 			if !tt.updated {
 				assert.Equal(t, "lmsysorg/sglang:latest", prefillPod.Spec.Containers[0].Image)
-				assert.NotContains(t, storedRouter.Spec.Template.Spec.Containers[0].Args, "--policy")
 				return
 			}
 			assert.Equal(t, "my/sglang:next", prefillPod.Spec.Containers[0].Image)
@@ -204,16 +200,11 @@ func TestUpdateServiceHandler(t *testing.T) {
 			prefillReplicas, _, _ := unstructured.NestedInt64(specs[rolePrefill], "replicas")
 			assert.Equal(t, tt.prefill, prefillReplicas)
 			assert.Equal(t, "true", stored.GetAnnotations()[publishedAnnotation])
-			assert.Equal(t, "round_robin", stored.GetAnnotations()[routerPolicyAnnotation])
 			recorded, err := storedRequest(stored)
 			require.NoError(t, err)
 			assert.Equal(t, "my/sglang:next", recorded.Image)
 			assert.Equal(t, int32(tt.prefill), recorded.PD.Prefill.Replicas)
 			assert.Equal(t, "qwen-pd", recorded.Name)
-			if tt.failPatch {
-				return
-			}
-			assertArgs(t, storedRouter.Spec.Template.Spec.Containers[0].Args, []string{"--policy", "round_robin"})
 		})
 	}
 }
@@ -279,7 +270,7 @@ func TestUnchangedEditRendersTheSameSpec(t *testing.T) {
 		{name: "single node", body: scaled(singleBody())},
 		{name: "multi node", body: scaled(multiBody())},
 		{name: "pd", body: pdBody()},
-		{name: "vllm pd with a default router image", body: vllmPDBody()},
+		{name: "vllm pd", body: vllmPDBody()},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -304,7 +295,7 @@ func TestUnchangedEditRendersTheSameSpec(t *testing.T) {
 			var sent serviceRequest
 			require.NoError(t, json.Unmarshal(raw, &sent))
 			edited := parseTestRequest(t, sent)
-			keepReplicas(&edited, workload, nil)
+			keepReplicas(&edited, workload)
 			rebuilt, err := build(&edited, chatModel(), nil)
 
 			require.NoError(t, err)
@@ -315,9 +306,7 @@ func TestUnchangedEditRendersTheSameSpec(t *testing.T) {
 
 func TestGetServiceRequest(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	body := pdBody()
-	body.PD.RouterImage = ""
-	created := parseTestRequest(t, body)
+	created := parseTestRequest(t, pdBody())
 	workload, router := scaledPDService(t, &created)
 	cs := newFakeClientSet(t, interceptor.Funcs{}, crdObject(lwsCRD), crdObject(disaggregatedSetCRD), workload, router)
 	handler := &Handler{cm: testClusters{"test": cs}}
@@ -332,8 +321,5 @@ func TestGetServiceRequest(t *testing.T) {
 	require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &got))
 	assert.Equal(t, int32(2), got.PD.Prefill.Replicas)
 	assert.Equal(t, int32(1), got.PD.Decode.Replicas)
-	assert.Equal(t, int32(3), got.PD.RouterReplicas)
-	// The router keeps following the service image.
-	assert.Empty(t, got.PD.RouterImage)
 	assert.Equal(t, created.Image, got.Image)
 }

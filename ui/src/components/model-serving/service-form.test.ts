@@ -77,9 +77,6 @@ const pd: CreateInferenceServiceRequest = {
       nodeSelector: {},
       tolerations: [],
     },
-    routerImage: '',
-    routerReplicas: 2,
-    routerPolicy: 'round_robin',
     transferBackend: 'mooncake',
     ibDevices: 'mlx5_0',
   },
@@ -89,19 +86,19 @@ const pd: CreateInferenceServiceRequest = {
     resourceCount: 1,
     networks: 'default/rdma',
   },
+  // llm-d routes every PD service; default images are not recorded.
+  routing: 'llm-d',
+  llmd: {},
 }
 
-// A vLLM PD service routed by llm-d, recorded as the backend records it:
-// without the Engine router's settings, and with only the images given.
+// A vLLM PD service, recorded as the backend records it: with only the
+// llm-d images given.
 const llmdPD: CreateInferenceServiceRequest = {
   ...pd,
   runtime: 'vllm',
   image: 'vllm/vllm-openai:v0.33.0',
   pd: {
     ...pd.pd!,
-    routerImage: '',
-    routerReplicas: 0,
-    routerPolicy: '',
     transferBackend: 'nixl',
     ibDevices: '',
   },
@@ -114,7 +111,7 @@ describe('service form values', () => {
   it.each([
     ['single node with vGPUs', single],
     ['pd over rdma', pd],
-    ['pd routed by llm-d', llmdPD],
+    ['vLLM pd with an llm-d image of its own', llmdPD],
   ])('round-trips a recorded %s request', (_, request) => {
     const engine = request.runtime === 'vllm' ? VLLM_ENGINE : SGLANG_ENGINE
     expect(
@@ -148,21 +145,17 @@ describe('service form values', () => {
 describe('llm-d routing', () => {
   it('leaves routing out of requests that keep the default', () => {
     const request = requestFromFormValues(
-      formValuesFromRequest(pd, SGLANG_ENGINE)
+      formValuesFromRequest(single, VLLM_ENGINE)
     )
 
     expect(request).not.toHaveProperty('routing')
     expect(request).not.toHaveProperty('llmd')
-    expect(request.pd).toMatchObject({
-      routerReplicas: 2,
-      routerPolicy: 'round_robin',
-    })
   })
 
-  it('replaces the Engine router of a PD service', () => {
+  it('routes a PD service by llm-d whatever was chosen for other modes', () => {
     const values = {
       ...formValuesFromRequest(pd, SGLANG_ENGINE),
-      routing: 'llm-d' as const,
+      routing: 'default' as const,
       llmd: {
         eppImage: ' registry.local/epp:1 ',
         proxyImage: '',
@@ -176,12 +169,6 @@ describe('llm-d routing', () => {
     expect(request.llmd).toEqual({
       eppImage: 'registry.local/epp:1',
       sidecarImage: 'registry.local/sidecar:1',
-    })
-    // Hidden, they would only be checked and dropped.
-    expect(request.pd).toMatchObject({
-      routerImage: '',
-      routerReplicas: 0,
-      routerPolicy: '',
     })
   })
 

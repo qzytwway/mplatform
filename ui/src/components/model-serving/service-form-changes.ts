@@ -141,13 +141,10 @@ export function pdRolesNeedOneImage(
   )
 }
 
-// The backend rejects it; the routing fields say why.
+// The backend rejects it, as llm-d routes every PD service; the routing
+// fields say why.
 export function llmdOnHostNetwork(values: ServiceFormValues): boolean {
-  return (
-    values.mode === 'pd' &&
-    values.routing === 'llm-d' &&
-    values.networkValues.rdma === 'host'
-  )
+  return values.mode === 'pd' && values.networkValues.rdma === 'host'
 }
 
 export function isIncomplete(

@@ -32,7 +32,6 @@ const (
 	rdmaAnnotation            = "model-serving.mplatform.io/rdma"
 	transferBackendAnnotation = "model-serving.mplatform.io/transfer-backend"
 	ibDevicesAnnotation       = "model-serving.mplatform.io/ib-devices"
-	routerPolicyAnnotation    = "model-serving.mplatform.io/router-policy"
 	// requestAnnotation holds the request a service was created or last
 	// edited with, which editing starts from.
 	requestAnnotation = "model-serving.mplatform.io/request"
@@ -56,9 +55,8 @@ const (
 	// rendezvous on the leader.
 	sglangDistInitPort = 20000
 	// pdBootstrapPort is the prefill server port decode servers fetch
-	// transfer metadata from; the router reads it from bootstrapAnnotation.
-	pdBootstrapPort     = 8998
-	bootstrapAnnotation = "sglang.ai/bootstrap-port"
+	// transfer metadata from, and the one llm-d's routing proxy sends them to.
+	pdBootstrapPort = 8998
 	// vLLM pd servers transfer KV with the NIXL connector. Decode servers
 	// handshake with a prefill server on its side channel, at the address
 	// the prefill server reports from nixlSideChannelHostEnv.
@@ -108,14 +106,7 @@ func serviceLabels(name string) map[string]string {
 }
 
 func workloadMeta(req *serviceRequest, served *model.ServedModel) (metav1.ObjectMeta, error) {
-	// A defaulted router image is recorded as unset, so that an edit keeps
-	// following the default, which may be the service image.
 	recorded := *req
-	if req.PD != nil && req.PD.RouterImage == defaultRouterImage(req) {
-		pd := *req.PD
-		pd.RouterImage = ""
-		recorded.PD = &pd
-	}
 	recorded.LLMD = recordedLLMD(req.LLMD)
 	request, err := json.Marshal(recorded)
 	if err != nil {
@@ -140,7 +131,6 @@ func workloadMeta(req *serviceRequest, served *model.ServedModel) (metav1.Object
 	if req.PD != nil {
 		annotations[transferBackendAnnotation] = req.PD.TransferBackend
 		annotations[ibDevicesAnnotation] = req.PD.IBDevices
-		annotations[routerPolicyAnnotation] = req.PD.RouterPolicy
 	}
 	return metav1.ObjectMeta{
 		Name:        req.Name,
@@ -200,9 +190,6 @@ func runtimePodTemplate(req *serviceRequest, served *model.ServedModel, storage 
 		labels[roleLabel] = pdRole
 	}
 	maps.Copy(labels, llmdPodLabels(req, pdRole))
-	if pdRole == rolePrefill {
-		maps.Copy(annotations, req.engine().prefillAnnotations)
-	}
 	if len(annotations) == 0 {
 		annotations = nil
 	}
@@ -472,7 +459,7 @@ func buildStorageSecret(req *serviceRequest, storage *model.ModelStorage) *corev
 // service that runs one, otherwise the leader of every group.
 func buildService(req *serviceRequest) *corev1.Service {
 	selector := serviceLabels(req.Name)
-	if req.runsRouter() {
+	if req.routedByLLMD() {
 		selector[roleLabel] = roleRouter
 	} else {
 		selector[lwsWorkerIndexLabel] = "0"

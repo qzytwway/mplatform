@@ -300,14 +300,13 @@ describe('what keeps the form from being submitted', () => {
     )
   })
 
-  it('is llm-d routing of a PD service on the host network', () => {
-    const base = complete({ mode: 'pd', routing: 'llm-d' })
+  it('is a PD service on the host network, as llm-d routes it', () => {
+    const base = complete({ mode: 'pd' })
     const onHost = { ...base, networkValues: withRDMA(base, 'host') }
 
     expect(llmdOnHostNetwork(onHost)).toBe(true)
     expect(isIncomplete(onHost, SGLANG_ENGINE)).toBe(true)
     expect(llmdOnHostNetwork(base)).toBe(false)
-    expect(llmdOnHostNetwork({ ...onHost, routing: 'default' })).toBe(false)
     expect(llmdOnHostNetwork({ ...onHost, mode: 'multi' })).toBe(false)
   })
 })

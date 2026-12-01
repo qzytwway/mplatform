@@ -90,26 +90,24 @@ func (req *serviceRequest) routedByLLMD() bool {
 	return req.Routing == routingLLMD
 }
 
-// runsRouter reports whether a request deploys a router: the engine's under
-// pd disaggregation, or the llm-d Router.
-func (req *serviceRequest) runsRouter() bool {
-	return req.Mode == modePD || req.routedByLLMD()
-}
-
 func isRoutedByLLMD(workload *unstructured.Unstructured) bool {
 	return workload.GetAnnotations()[routingAnnotation] == routingLLMD
 }
 
 // hasRouter reports whether an Inference Service's workload comes with a
-// router, which is looked up as <name>-router.
+// router, which is looked up as <name>-router. Every pd service has one,
+// also one from before llm-d routed them all.
 func hasRouter(workload *unstructured.Unstructured) bool {
 	return isDisaggregated(workload) || isRoutedByLLMD(workload)
 }
 
 // parseRouting checks how requests reach the serving pods, after the mode
-// is parsed. The llm-d Router replaces the router a pd service would run,
-// whose settings are cleared.
+// is parsed. Only the llm-d Router pairs the prefill and decode servers of a
+// pd service, which is therefore routed by it whatever the request says.
 func parseRouting(req serviceRequest) (serviceRequest, error) {
+	if req.Mode == modePD {
+		req.Routing = routingLLMD
+	}
 	switch req.Routing {
 	case "":
 		req.LLMD = nil
@@ -135,9 +133,6 @@ func parseRouting(req serviceRequest) (serviceRequest, error) {
 	if req.Mode == modePD {
 		llmd.SidecarImage = defaultIfEmpty(body.SidecarImage, defaultSidecarImage)
 		images["llmd.sidecarImage"] = llmd.SidecarImage
-		pd := *req.PD
-		pd.RouterImage, pd.RouterReplicas, pd.RouterPolicy = "", 0, ""
-		req.PD = &pd
 	}
 	// In field order, so that the first invalid field is the one reported.
 	for _, field := range []string{"llmd.eppImage", "llmd.proxyImage", "llmd.sidecarImage"} {
@@ -314,9 +309,8 @@ func buildLLMDRouter(req *serviceRequest, meta metav1.ObjectMeta) *appsv1.Deploy
 				ObjectMeta: metav1.ObjectMeta{Labels: labels},
 				Spec: corev1.PodSpec{
 					ServiceAccountName: meta.Name,
-					// Like the engine router, it serves every request, so it
-					// is not preempted for its own engines and runs where
-					// they may.
+					// It serves every request, so it is not preempted for its
+					// own engines and runs where they may.
 					PriorityClassName: req.PriorityClassName,
 					Tolerations:       req.Tolerations,
 					// llm-d's: as long as the model servers take to drain.
@@ -346,7 +340,7 @@ func eppContainer(req *serviceRequest) corev1.Container {
 	return corev1.Container{
 		Name:  "epp",
 		Image: req.LLMD.EPPImage,
-		Args: []string{
+		Args: append([]string{
 			"--pool-name", req.Name,
 			"--pool-namespace", req.Namespace,
 			"--pool-group", inferencePoolGVK.Group,
@@ -359,7 +353,7 @@ func eppContainer(req *serviceRequest) corev1.Container {
 			"--enable-pprof=false",
 			"--health-checking=true",
 			"--secure-serving=false",
-		},
+		}, eppExperimentalArgs(req)...),
 		Env: []corev1.EnvVar{fieldEnv("NAMESPACE", "metadata.namespace"), fieldEnv("POD_NAME", "metadata.name")},
 		Ports: []corev1.ContainerPort{
 			{Name: "grpc", ContainerPort: eppGRPCPort},
@@ -368,8 +362,8 @@ func eppContainer(req *serviceRequest) corev1.Container {
 		},
 		LivenessProbe:  &corev1.Probe{ProbeHandler: healthProbe("liveness"), InitialDelaySeconds: 5, PeriodSeconds: 10},
 		ReadinessProbe: &corev1.Probe{ProbeHandler: healthProbe("readiness"), PeriodSeconds: 2},
-		// Requests keep the router out of the BestEffort class, as the
-		// engine router's do; llm-d sizes it for far more traffic.
+		// Requests keep the router out of the BestEffort class; llm-d
+		// sizes it for far more traffic.
 		Resources: corev1.ResourceRequirements{Requests: routerRequests.DeepCopy()},
 	}
 }
@@ -461,7 +455,7 @@ func llmdEnv(req *serviceRequest, pdRole string) []corev1.EnvVar {
 // scores queue length, KV cache use and prefix cache hits.
 func eppConfig(req *serviceRequest) string {
 	if req.Mode == modePD {
-		return pdEPPConfig
+		return fmt.Sprintf(pdEPPConfig, disaggregatedSetNameLabel+"="+req.Name)
 	}
 	extractor := "- type: core-metrics-extractor\n"
 	// The endpoint picker reads vLLM metric names unless told otherwise.
@@ -494,9 +488,30 @@ schedulingProfiles:
     weight: 3
 `
 
+// eppExperimentalArgs lets the endpoint picker of a pd service load the
+// rollout screener of pdEPPConfig, which llm-d v1.0.0 ships as experimental.
+func eppExperimentalArgs(req *serviceRequest) []string {
+	if req.Mode != modePD {
+		return nil
+	}
+	return []string{"--allow-experimental-plugins=true"}
+}
+
+// pdEPPConfig takes the label selector of the service's pods. An edit rolls
+// both roles out to a new revision; the screener sends each request to the
+// pods of one revision, and to none of a revision before both its roles are
+// ready, so prefill and decode servers of different revisions never pair. It
+// fails closed: with no such revision the endpoint picker answers 503.
 const pdEPPConfig = `apiVersion: llm-d.ai/v1
 kind: EndpointPickerConfig
 plugins:
+- type: disaggregatedset-rollout-screener
+  parameters:
+    scope:
+      labelSelector: %q
+    revisionGating:
+      mode: max-role
+      requiredRoles: [prefill, decode]
 - type: always-disagg-pd-decider
 - type: disagg-profile-handler
   parameters:

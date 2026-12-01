@@ -31,9 +31,6 @@ const VALUES: ServiceModeValues = {
   groupSize: '2',
   prefill: ROLE,
   decode: ROLE,
-  routerImage: '',
-  routerReplicas: '1',
-  routerPolicy: 'default',
   transferBackend: 'mooncake-tcp',
   ibDevices: '',
 }
@@ -42,7 +39,6 @@ const VALUES: ServiceModeValues = {
 const VLLM_VALUES: Partial<ServiceModeValues> = { transferBackend: 'nixl' }
 
 const IMAGES_DIFFER = 'modelServing.services.roleImagesDiffer'
-const CACHE_WARNING = 'modelServing.services.routerCacheWarning'
 const NEEDS_RDMA = 'modelServing.services.transferBackendNeedsRDMA'
 const UCX_HINT = 'modelServing.services.ucxTCPHint'
 const SINGLE_NODE_HINT = 'modelServing.services.nodesPerReplicaVLLMHint'
@@ -54,12 +50,10 @@ function renderPD(
     rdmaEnabled = false,
     runtime = 'sglang',
     onValuesChange = () => {},
-    llmdRouting = false,
   }: {
     rdmaEnabled?: boolean
     runtime?: InferenceRuntime
     onValuesChange?: (values: ServiceModeValues) => void
-    llmdRouting?: boolean
   } = {}
 ) {
   render(
@@ -74,7 +68,6 @@ function renderPD(
       gpuCountLabel="GPUs per pod"
       service={SERVICE}
       rdmaEnabled={rdmaEnabled}
-      llmdRouting={llmdRouting}
     />
   )
 }
@@ -103,35 +96,47 @@ describe('ServiceModeFields in PD mode', () => {
     Element.prototype.releasePointerCapture = vi.fn()
   })
 
-  it('hides the Engine router under llm-d routing', () => {
-    renderPD({}, { llmdRouting: true })
-
-    expect(document.getElementById('inference-router-image')).toBeNull()
-    expect(document.getElementById('inference-router-replicas')).toBeNull()
-    expect(document.getElementById('inference-router-policy')).toBeNull()
-    // KV transfer is still the Engine's.
-    expect(
-      document.getElementById('inference-transfer-backend')
-    ).toBeInTheDocument()
-  })
-
   it('warns about nothing by default', () => {
     renderPD({})
 
-    for (const warning of [IMAGES_DIFFER, CACHE_WARNING, NEEDS_RDMA])
+    for (const warning of [IMAGES_DIFFER, NEEDS_RDMA])
       expect(screen.queryByText(warning)).not.toBeInTheDocument()
   })
 
-  it('offers the service image for the router', async () => {
-    renderPD({})
+  it.each([
+    ['prefill sets another image', { image: 'my/sglang:v0.6' }, true],
+    ['prefill repeats the service image', { image: SERVICE_IMAGE }, false],
+  ])('warns when role images differ: %s', (_, prefill, warns) => {
+    renderPD({ prefill: { ...ROLE, ...prefill } })
 
-    expect(
-      screen.getByLabelText('modelServing.services.routerImage')
-    ).toHaveAttribute('placeholder', SERVICE_IMAGE)
-    expect(await hintOf('modelServing.services.routerImage')).toBe(
-      'modelServing.services.routerImageHints.sglang'
-    )
+    expect(!!screen.queryByText(IMAGES_DIFFER)).toBe(warns)
   })
+
+  it.each([
+    ['prefill sets another image', { image: 'my/vllm:nixl' }, {}, true],
+    [
+      'both roles set the same other image',
+      { image: 'my/vllm:nixl' },
+      { image: 'my/vllm:nixl' },
+      false,
+    ],
+    ['decode repeats the service image', {}, { image: SERVICE_IMAGE }, false],
+  ])(
+    'says vLLM rejects differing role images: %s',
+    (_, prefill, decode, rejects) => {
+      renderPD(
+        {
+          ...VLLM_VALUES,
+          prefill: { ...ROLE, ...prefill },
+          decode: { ...ROLE, ...decode },
+        },
+        { runtime: 'vllm' }
+      )
+
+      expect(!!screen.queryByText(VLLM_IMAGES_MUST_MATCH)).toBe(rejects)
+      expect(screen.queryByText(IMAGES_DIFFER)).not.toBeInTheDocument()
+    }
+  )
 
   it('changes the role whose field is edited', () => {
     const onValuesChange = vi.fn()
@@ -171,55 +176,6 @@ describe('ServiceModeFields in PD mode', () => {
       prefill: { ...ROLE, cpu: '16' },
     })
   })
-
-  it.each([
-    ['prefill sets another image', { image: 'my/sglang:v0.6' }, true],
-    ['prefill repeats the service image', { image: SERVICE_IMAGE }, false],
-  ])('warns when role images differ: %s', (_, prefill, warns) => {
-    renderPD({ prefill: { ...ROLE, ...prefill } })
-
-    expect(!!screen.queryByText(IMAGES_DIFFER)).toBe(warns)
-  })
-
-  it.each([
-    ['prefill sets another image', { image: 'my/vllm:nixl' }, {}, true],
-    [
-      'both roles set the same other image',
-      { image: 'my/vllm:nixl' },
-      { image: 'my/vllm:nixl' },
-      false,
-    ],
-    ['decode repeats the service image', {}, { image: SERVICE_IMAGE }, false],
-  ])(
-    'says vLLM rejects differing role images: %s',
-    (_, prefill, decode, rejects) => {
-      renderPD(
-        {
-          ...VLLM_VALUES,
-          prefill: { ...ROLE, ...prefill },
-          decode: { ...ROLE, ...decode },
-        },
-        { runtime: 'vllm' }
-      )
-
-      expect(!!screen.queryByText(VLLM_IMAGES_MUST_MATCH)).toBe(rejects)
-      expect(screen.queryByText(IMAGES_DIFFER)).not.toBeInTheDocument()
-    }
-  )
-
-  it.each([
-    ['default policy over two replicas', 'default', '2', true],
-    ['cache_aware over two replicas', 'cache_aware', '2', true],
-    ['cache_aware over one replica', 'cache_aware', '1', false],
-    ['round_robin over two replicas', 'round_robin', '2', false],
-  ] as const)(
-    'warns that cache trees are not shared: %s',
-    (_, routerPolicy, routerReplicas, warns) => {
-      renderPD({ routerPolicy, routerReplicas })
-
-      expect(!!screen.queryByText(CACHE_WARNING)).toBe(warns)
-    }
-  )
 
   it.each([
     ['mooncake without rdma', 'mooncake', false, true],
@@ -284,17 +240,6 @@ describe('ServiceModeFields in PD mode', () => {
       }
     }
     expect(screen.queryAllByText(SINGLE_NODE_HINT)).toHaveLength(locked ? 2 : 0)
-  })
-
-  it('offers the vllm-router image for the router of vLLM', async () => {
-    renderPD(VLLM_VALUES, { runtime: 'vllm' })
-
-    expect(
-      screen.getByLabelText('modelServing.services.routerImage')
-    ).toHaveAttribute('placeholder', 'vllm/vllm-router:v0.1.17')
-    expect(await hintOf('modelServing.services.routerImage')).toBe(
-      'modelServing.services.routerImageHints.vllm'
-    )
   })
 
   it.each([

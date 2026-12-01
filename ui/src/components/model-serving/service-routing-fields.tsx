@@ -25,8 +25,7 @@ interface ServiceRoutingFieldsProps {
   defaults: Required<LLMDImages>
   // The i18n key of why llm-d cannot be chosen, if it cannot.
   blocker?: string
-  // A PD service routed by llm-d in the node network, which the backend
-  // rejects.
+  // A PD service in the node network, which the backend rejects.
   hostNetworkConflict?: boolean
   // Each routing creates objects the other does not have.
   editing?: boolean
@@ -48,8 +47,6 @@ export function ServiceRoutingFields({
   const { t } = useTranslation()
   // The routing of a service being edited is locked, whatever the cluster has.
   const reason = editing ? undefined : blocker
-  // The default for PD is the Engine's router, otherwise the OpenAI Service.
-  const defaultLabel = mode === 'pd' ? 'defaultPD' : 'default'
   // Only PD decode pods run the routing proxy.
   const imageFields = IMAGE_FIELDS.filter(
     (field) => field !== 'sidecarImage' || mode === 'pd'
@@ -63,7 +60,7 @@ export function ServiceRoutingFields({
         <HintLabel
           htmlFor="inference-routing"
           hint={t(
-            `modelServing.services.routingHints.${routing === 'llm-d' ? 'llm-d' : defaultLabel}`
+            `modelServing.services.routingHints.${routing === 'llm-d' ? 'llm-d' : 'default'}`
           )}
         >
           {t('modelServing.services.routing')}
@@ -71,14 +68,15 @@ export function ServiceRoutingFields({
         <Select
           value={routing}
           onValueChange={(value) => onRoutingChange(value as RoutingChoice)}
-          disabled={editing}
+          // PD has no other routing.
+          disabled={editing || mode === 'pd'}
         >
           <SelectTrigger id="inference-routing" className="w-full">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="default">
-              {t(`modelServing.services.routings.${defaultLabel}`)}
+              {t('modelServing.services.routings.default')}
             </SelectItem>
             <SelectItem value="llm-d" disabled={!!reason}>
               {t('modelServing.services.routings.llm-d')}

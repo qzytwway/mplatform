@@ -12,7 +12,6 @@ import (
 	"github.com/qzytwway/mplatform/pkg/cluster"
 	"github.com/qzytwway/mplatform/pkg/model"
 	"gorm.io/gorm"
-	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	schedulingv1 "k8s.io/api/scheduling/v1"
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
@@ -485,42 +484,19 @@ func (h *Handler) ScaleService(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
-	if req.RouterReplicas != nil && isRoutedByLLMD(workload) {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "the llm-d router runs a single replica, which keeps the whole picture of its pool"})
-		return
-	}
 	scaled, err := scaleWorkload(workload, &req)
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
 	ctx := c.Request.Context()
-	// A missing router fails before anything changes. router stays nil
-	// unless it is scaled too.
-	var router *appsv1.Deployment
-	if req.RouterReplicas != nil && isDisaggregated(workload) {
-		if router = existing.router; router == nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "the router of this service is missing"})
-			return
-		}
-	}
 	err = cs.K8sClient.Update(ctx, scaled)
 	recordHistory(c, cs, crd, "update", workload, scaled, err)
 	if err != nil {
 		c.JSON(createErrorStatus(err), gin.H{"error": err.Error()})
 		return
 	}
-	var service inferenceService
-	if router == nil {
-		service, err = describeWorkload(ctx, cs, scaled)
-	} else {
-		if router, err = scaleRouter(ctx, cs, router, *req.RouterReplicas); err != nil {
-			c.JSON(createErrorStatus(err), gin.H{"error": fmt.Sprintf("prefill and decode were scaled, but scaling the router failed: %v", err)})
-			return
-		}
-		// The patched router, since the informer cache may not have it yet.
-		service, err = describeService(ctx, cs, scaled, router)
-	}
+	service, err := describeWorkload(ctx, cs, scaled)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
@@ -529,7 +505,6 @@ func (h *Handler) ScaleService(c *gin.Context) {
 }
 
 // scaleWorkload returns a copy of workload with the requested replica counts.
-// The router of a pd service is scaled apart.
 func scaleWorkload(workload *unstructured.Unstructured, req *scaleRequest) (*unstructured.Unstructured, error) {
 	scaled := workload.DeepCopy()
 	if !isDisaggregated(workload) {
@@ -543,9 +518,6 @@ func scaleWorkload(workload *unstructured.Unstructured, req *scaleRequest) (*uns
 	}
 	if req.PrefillReplicas > maxPDRoleReplicas || req.DecodeReplicas > maxPDRoleReplicas {
 		return nil, fmt.Errorf("prefillReplicas and decodeReplicas must be at most %d", maxPDRoleReplicas)
-	}
-	if req.RouterReplicas != nil && *req.RouterReplicas < 1 {
-		return nil, fmt.Errorf("routerReplicas must be at least 1")
 	}
 	replicas := map[string]int32{rolePrefill: req.PrefillReplicas, roleDecode: req.DecodeReplicas}
 	roles, _, _ := unstructured.NestedSlice(scaled.Object, "spec", "roles")

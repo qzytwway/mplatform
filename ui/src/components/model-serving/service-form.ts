@@ -9,7 +9,6 @@ import type {
   PDRoleRequest,
   RDMAMode,
   RDMARequest,
-  RouterPolicy,
   TaintEffect,
   Toleration,
   TransferBackend,
@@ -33,9 +32,6 @@ export interface SchedulingValues {
   priorityClassName: string
 }
 
-// Radix Select items cannot have an empty value; default leaves --policy out.
-export type RouterPolicyChoice = RouterPolicy | 'default'
-
 // image, cpu and memory are empty to keep the service's; env and nodeSelector
 // hold one KEY=VALUE per line, tolerations one toleration per line.
 export interface PDRoleValues {
@@ -56,16 +52,21 @@ export interface ServiceModeValues {
   groupSize: string
   prefill: PDRoleValues
   decode: PDRoleValues
-  routerImage: string
-  routerReplicas: string
-  routerPolicy: RouterPolicyChoice
   transferBackend: TransferBackend
   ibDevices: string
 }
 
 // Radix Select items cannot have an empty value; default routes through the
-// OpenAI Service, or the Engine's router under PD disaggregation.
+// OpenAI Service.
 export type RoutingChoice = 'default' | 'llm-d'
+
+// Only the llm-d Router pairs prefill and decode servers, so it routes every
+// PD service, whatever was chosen for the other modes.
+export function routingOf(
+  values: Pick<ServiceFormValues, 'mode' | 'routing'>
+): RoutingChoice {
+  return values.mode === 'pd' ? 'llm-d' : values.routing
+}
 
 // Empty images run the backend's defaults.
 export interface LLMDImageValues {
@@ -147,10 +148,6 @@ export function defaultFormValues(engine: Engine): ServiceFormValues {
       groupSize: '2',
       prefill: DEFAULT_PD_ROLE,
       decode: DEFAULT_PD_ROLE,
-      // Empty runs the Engine's default router image.
-      routerImage: '',
-      routerReplicas: '1',
-      routerPolicy: 'default',
       transferBackend: engine.defaultTransfer,
       ibDevices: '',
     },
@@ -326,9 +323,7 @@ export function requestFromFormValues(
   const { mode, modeValues, scheduling } = values
   const toolCallParser = values.toolCallParser.trim()
   const reasoningParser = values.reasoningParser.trim()
-  // The llm-d Router replaces the Engine's router, whose hidden settings
-  // are left out.
-  const llmd = values.routing === 'llm-d'
+  const llmd = routingOf(values) === 'llm-d'
   return {
     name: values.name.trim(),
     namespace: values.namespace,
@@ -353,13 +348,6 @@ export function requestFromFormValues(
       pd: {
         prefill: toPDRole(modeValues.prefill),
         decode: toPDRole(modeValues.decode),
-        // Empty runs the runtime's default router.
-        routerImage: llmd ? '' : modeValues.routerImage.trim(),
-        routerReplicas: llmd ? 0 : Number(modeValues.routerReplicas),
-        routerPolicy:
-          llmd || modeValues.routerPolicy === 'default'
-            ? ''
-            : modeValues.routerPolicy,
         transferBackend: modeValues.transferBackend,
         ibDevices:
           modeValues.transferBackend === 'mooncake'
@@ -420,9 +408,6 @@ export function formValuesFromRequest(
       ...(pd && {
         prefill: fromPDRole(pd.prefill),
         decode: fromPDRole(pd.decode),
-        routerImage: pd.routerImage ?? '',
-        routerReplicas: String(pd.routerReplicas),
-        routerPolicy: pd.routerPolicy || 'default',
         transferBackend: pd.transferBackend,
         ibDevices: pd.ibDevices ?? '',
       }),

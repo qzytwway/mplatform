@@ -6,7 +6,6 @@ export const VLLM_ENGINE: Engine = {
   label: 'vLLM',
   defaultImage: 'vllm/vllm-openai:latest',
   pdImage: 'vllm/vllm-openai:v0.33.0',
-  defaultRouterImage: 'vllm/vllm-router:v0.1.17',
   transferBackends: ['nixl'],
   defaultTransfer: 'nixl',
   defaultRDMATransfer: 'nixl',
@@ -32,7 +31,6 @@ export const SGLANG_ENGINE: Engine = {
   label: 'SGLang',
   defaultImage: 'lmsysorg/sglang:latest',
   pdImage: 'lmsysorg/sglang:latest',
-  defaultRouterImage: '',
   transferBackends: ['mooncake', 'mooncake-tcp', 'nixl'],
   defaultTransfer: 'mooncake-tcp',
   defaultRDMATransfer: 'mooncake',
@@ -57,7 +55,6 @@ export const ENGINES = [VLLM_ENGINE, SGLANG_ENGINE]
 
 export const SERVICE_OPTIONS: ServiceOptions = {
   engines: ENGINES,
-  routerPolicies: ['cache_aware', 'power_of_two', 'round_robin', 'random'],
   maxNameLength: 40,
   maxPDNameLength: 30,
   maxPDRoleReplicas: 100,

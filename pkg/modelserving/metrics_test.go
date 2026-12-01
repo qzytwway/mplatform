@@ -49,9 +49,8 @@ func metricsTestRequest(runtime, mode string) *serviceRequest {
 		req.GroupSize = 2
 	case modePD:
 		req.PD = &pdRequest{
-			Prefill:     pdRoleRequest{Replicas: 1, GroupSize: 2, GPUCount: 1},
-			Decode:      pdRoleRequest{Replicas: 2, GroupSize: 1, GPUCount: 1},
-			RouterImage: "router",
+			Prefill: pdRoleRequest{Replicas: 1, GroupSize: 2, GPUCount: 1},
+			Decode:  pdRoleRequest{Replicas: 2, GroupSize: 1, GPUCount: 1},
 		}
 	}
 	return req

@@ -38,7 +38,7 @@ _Avoid_: Mode (alone), topology
 The Deployment Mode in which each Replica spans several nodes and prefill and decode run together. A PD disaggregation service whose Replicas span nodes is not Multi-node.
 
 **PD disaggregation**:
-The Deployment Mode that runs prefill and decode in separate Roles, which hand the KV cache from one to the other, behind a Router.
+The Deployment Mode that runs prefill and decode in separate Roles, which hand the KV cache from one to the other, behind the llm-d Router.
 _Avoid_: PD mode, P/D split
 
 **Role**:
@@ -46,15 +46,15 @@ A part of an Inference Service with its own Replica count: Prefill and Decode un
 _Avoid_: Component
 
 **Routing**:
-How requests reach an Inference Service's Replicas: its Kubernetes Service spreads them, or under PD disaggregation the Engine's Router pairs prefill and decode, unless the llm-d Router routes them.
+How requests reach an Inference Service's Replicas: its Kubernetes Service spreads them, or the llm-d Router picks one for each request. PD disaggregation is always routed by the llm-d Router, which pairs prefill and decode.
 _Avoid_: Load balancing, scheduling
 
 **llm-d Router**:
-The Router of an Inference Service routed by llm-d: an endpoint picker and an Envoy proxy in one pod, which send each request to the Replica, or the prefill and decode pair, with the most of its prompt cached and the least load.
+The Router of an Inference Service routed by llm-d: an endpoint picker and an Envoy proxy in one pod, which send each request to the Replica, or the prefill and decode pair, with the most of its prompt cached and the least load. The Gateway asks the endpoint picker of a Published service itself, without passing the proxy.
 _Avoid_: EPP (for the whole Router), inference gateway
 
 **InferencePool**:
-The Kubernetes resource listing the serving pods of an Inference Service that its llm-d Router picks from.
+The Kubernetes resource listing the serving pods of an Inference Service that its llm-d Router picks from, and that the Gateway routes to once the service is Published.
 _Avoid_: Pool (alone)
 
 ### Gateway

@@ -47,6 +47,7 @@ import { ServiceEngineFields } from './service-engine-fields'
 import {
   ANY_NODE,
   requestFromFormValues,
+  routingOf,
   type ServiceFormValues,
   type VGPUMemoryUnit,
 } from './service-form'
@@ -329,7 +330,6 @@ export function ServiceConfigForm({
               gpuCountLabel={gpuCountLabel}
               service={{ image, cpu: values.cpu, memory: values.memory }}
               rdmaEnabled={values.networkValues.rdma !== 'none'}
-              llmdRouting={values.routing === 'llm-d'}
               editing={editing}
             />
           </div>
@@ -342,7 +342,7 @@ export function ServiceConfigForm({
             <div className="grid grid-cols-4 gap-4">
               <ServiceRoutingFields
                 mode={mode}
-                routing={values.routing}
+                routing={routingOf(values)}
                 onRoutingChange={(routing) => set({ routing })}
                 images={values.llmd}
                 onImagesChange={(llmd) => set({ llmd })}

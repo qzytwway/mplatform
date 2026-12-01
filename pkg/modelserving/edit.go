@@ -37,7 +37,7 @@ func storedRequest(workload *unstructured.Unstructured) (*serviceRequest, error)
 
 // keepReplicas sets the replica counts of req to the service's current ones,
 // which scaling changes without editing the recorded request.
-func keepReplicas(req *serviceRequest, workload *unstructured.Unstructured, router *appsv1.Deployment) {
+func keepReplicas(req *serviceRequest, workload *unstructured.Unstructured) {
 	if req.PD == nil {
 		replicas, _, _ := unstructured.NestedInt64(workload.Object, "spec", "replicas")
 		req.Replicas = int32(replicas)
@@ -47,10 +47,6 @@ func keepReplicas(req *serviceRequest, workload *unstructured.Unstructured, rout
 	prefill, _, _ := unstructured.NestedInt64(specs[rolePrefill], "replicas")
 	decode, _, _ := unstructured.NestedInt64(specs[roleDecode], "replicas")
 	req.PD.Prefill.Replicas, req.PD.Decode.Replicas = int32(prefill), int32(decode)
-	// The llm-d router always runs one replica, which the request does not record.
-	if router != nil && router.Spec.Replicas != nil && !req.routedByLLMD() {
-		req.PD.RouterReplicas = *router.Spec.Replicas
-	}
 }
 
 // GetServiceRequest returns the request the edit form of a service starts
@@ -71,7 +67,7 @@ func (h *Handler) GetServiceRequest(c *gin.Context) {
 		c.JSON(http.StatusConflict, gin.H{"error": notEditable})
 		return
 	}
-	keepReplicas(req, workload, existing.router)
+	keepReplicas(req, workload)
 	c.JSON(http.StatusOK, req)
 }
 
@@ -95,11 +91,11 @@ func (h *Handler) UpdateService(c *gin.Context) {
 		return
 	}
 	// A missing router fails before anything changes.
-	if req.runsRouter() && router == nil {
+	if req.routedByLLMD() && router == nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "the router of this service is missing"})
 		return
 	}
-	keepReplicas(&req, workload, router)
+	keepReplicas(&req, workload)
 	objects, built, err := buildServiceObjects(&req, served, storage)
 	if err == nil {
 		objects, err = withPodMonitor(ctx, cs, &req, objects)

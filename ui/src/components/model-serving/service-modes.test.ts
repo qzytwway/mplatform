@@ -53,7 +53,7 @@ describe('modeBlocker', () => {
       true,
       'modelServing.services.modeBlockers.chatOnly',
     ],
-    // Either runtime serves PD once DisaggregatedSet is installed.
+    // Either runtime serves PD once DisaggregatedSet and llm-d are installed.
     ['pd for chat', 'pd', 'chat', true, undefined],
     ['pd before a model is chosen', 'pd', undefined, true, undefined],
     [
@@ -71,7 +71,13 @@ describe('modeBlocker', () => {
       'modelServing.services.modeBlockers.chatOnly',
     ],
   ] as const)('%s', (_, mode, modelType, installed, want) => {
-    expect(modeBlocker(mode, modelType, status(installed))).toBe(want)
+    expect(modeBlocker(mode, modelType, status(installed, true))).toBe(want)
+  })
+
+  it('blocks pd without llm-d, which routes every PD service', () => {
+    expect(modeBlocker('pd', 'chat', status(true, false))).toBe(
+      'modelServing.services.modeBlockers.pdNeedsLLMD'
+    )
   })
 
   it('blocks pd while the status loads', () => {

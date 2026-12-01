@@ -47,7 +47,16 @@ UNHEALTHY_FILE = "/tmp/fake-engine-unhealthy"
 LATENCY_BUCKETS = ("0.1", "0.5", "1.0", "5.0", "+Inf")
 # Variables the platform, LeaderWorkerSet or the tests set; the rest of the
 # environment is the image's and stays out of the log.
-LOGGED_ENV_PREFIXES = ("LWS_", "DISAGGREGATEDSET_", "MOONCAKE_", "MC_", "VLLM_", "NCCL_", "HF_", "E2E_")
+LOGGED_ENV_PREFIXES = (
+    "LWS_",
+    "DISAGGREGATEDSET_",
+    "MOONCAKE_",
+    "MC_",
+    "VLLM_",
+    "NCCL_",
+    "HF_",
+    "E2E_",
+)
 
 
 def log(tag, payload):
@@ -66,7 +75,11 @@ def option(argv, name):
 
 
 def parse(runtime, argv):
-    model_path = option(argv, "--model-path") if runtime == "sglang" else (argv[0] if argv else None)
+    model_path = (
+        option(argv, "--model-path")
+        if runtime == "sglang"
+        else (argv[0] if argv else None)
+    )
     port = option(argv, "--port")
     kv_config = option(argv, "--kv-transfer-config")
     return {
@@ -82,7 +95,8 @@ def parse(runtime, argv):
         "distInitAddr": option(argv, "--dist-init-addr"),
         "masterAddr": option(argv, "--master-addr"),
         "disaggregationMode": option(argv, "--disaggregation-mode"),
-        "bootstrapPort": int(option(argv, "--disaggregation-bootstrap-port") or 0) or None,
+        "bootstrapPort": int(option(argv, "--disaggregation-bootstrap-port") or 0)
+        or None,
         "transferBackend": option(argv, "--disaggregation-transfer-backend"),
         # vLLM always serves /metrics; SGLang only when asked to.
         "metrics": runtime == "vllm" or "--enable-metrics" in argv,
@@ -156,9 +170,20 @@ class Engine:
         with self.lock:
             requests = self.requests
         gauges = (
-            ["num_running_reqs", "num_queue_reqs", "token_usage", "gen_throughput", "cache_hit_rate"]
+            [
+                "num_running_reqs",
+                "num_queue_reqs",
+                "token_usage",
+                "gen_throughput",
+                "cache_hit_rate",
+            ]
             if sglang
-            else ["num_requests_running", "num_requests_waiting", "gpu_cache_usage_perc", "kv_cache_usage_perc"]
+            else [
+                "num_requests_running",
+                "num_requests_waiting",
+                "gpu_cache_usage_perc",
+                "kv_cache_usage_perc",
+            ]
         )
         counters = {
             "prompt_tokens_total": requests,
@@ -166,26 +191,44 @@ class Engine:
             ("num_requests_total" if sglang else "request_success_total"): requests,
         }
         histograms = ["time_to_first_token_seconds", "e2e_request_latency_seconds"] + (
-            ["inter_token_latency_seconds"] if sglang else ["time_per_output_token_seconds"]
+            ["inter_token_latency_seconds"]
+            if sglang
+            else ["time_per_output_token_seconds"]
         )
         lines = []
         for name in gauges:
             lines += [f"# TYPE {prefix}{name} gauge", f"{prefix}{name}{{{label}}} 0"]
         for name, value in counters.items():
-            lines += [f"# TYPE {prefix}{name} counter", f"{prefix}{name}{{{label}}} {value}"]
+            lines += [
+                f"# TYPE {prefix}{name} counter",
+                f"{prefix}{name}{{{label}}} {value}",
+            ]
         for name in histograms:
             lines.append(f"# TYPE {prefix}{name} histogram")
-            lines += [f'{prefix}{name}_bucket{{{label},le="{le}"}} {requests}' for le in LATENCY_BUCKETS]
-            lines += [f"{prefix}{name}_sum{{{label}}} {0.05 * requests}", f"{prefix}{name}_count{{{label}}} {requests}"]
+            lines += [
+                f'{prefix}{name}_bucket{{{label},le="{le}"}} {requests}'
+                for le in LATENCY_BUCKETS
+            ]
+            lines += [
+                f"{prefix}{name}_sum{{{label}}} {0.05 * requests}",
+                f"{prefix}{name}_count{{{label}}} {requests}",
+            ]
         return "\n".join(lines) + "\n"
 
     def completion(self, path, body, extra=None):
         name = self.info["servedModelName"]
         text = f"fake {self.info['disaggregationMode'] or 'engine'} reply"
         if path == "/generate":
-            return {"text": text, "meta_info": {"id": "fake", "finish_reason": {"type": "stop"}}}
+            return {
+                "text": text,
+                "meta_info": {"id": "fake", "finish_reason": {"type": "stop"}},
+            }
         if path == "/v1/chat/completions":
-            choice = {"index": 0, "message": {"role": "assistant", "content": text}, "finish_reason": "stop"}
+            choice = {
+                "index": 0,
+                "message": {"role": "assistant", "content": text},
+                "finish_reason": "stop",
+            }
             kind = "chat.completion"
         else:
             choice = {"index": 0, "text": text, "finish_reason": "stop"}
@@ -204,15 +247,27 @@ class Engine:
     def reach_bootstrap(self, body):
         """Makes an SGLang decode server fetch the prefill server's bootstrap
         info from the address the router injected, as the real one does."""
-        host, port, room = (first(body.get(key)) for key in ("bootstrap_host", "bootstrap_port", "bootstrap_room"))
+        host, port, room = (
+            first(body.get(key))
+            for key in ("bootstrap_host", "bootstrap_port", "bootstrap_room")
+        )
         # Rooms are 64-bit; a string keeps them exact for JavaScript readers.
-        result = {"host": host, "port": port, "room": None if room is None else str(room), "status": None, "error": None}
+        result = {
+            "host": host,
+            "port": port,
+            "room": None if room is None else str(room),
+            "status": None,
+            "error": None,
+        }
         if host is None or port is None:
             result["error"] = "the request carries no bootstrap_host and bootstrap_port"
         else:
             query = urllib.parse.urlencode({"bootstrap_room": room})
             try:
-                with urllib.request.urlopen(f"http://{host}:{port}/route?{query}", timeout=CONNECT_TIMEOUT_SECONDS) as response:
+                with urllib.request.urlopen(
+                    f"http://{host}:{port}/route?{query}",
+                    timeout=CONNECT_TIMEOUT_SECONDS,
+                ) as response:
                     result["status"] = response.status
             except OSError as err:
                 result["error"] = str(err)
@@ -220,10 +275,14 @@ class Engine:
         return result["status"] == 200
 
     def side_channel_host(self):
-        return os.environ.get("VLLM_NIXL_SIDE_CHANNEL_HOST") or socket.gethostbyname(socket.gethostname())
+        return os.environ.get("VLLM_NIXL_SIDE_CHANNEL_HOST") or socket.gethostbyname(
+            socket.gethostname()
+        )
 
     def side_channel_port(self):
-        return int(os.environ.get("VLLM_NIXL_SIDE_CHANNEL_PORT") or NIXL_SIDE_CHANNEL_PORT)
+        return int(
+            os.environ.get("VLLM_NIXL_SIDE_CHANNEL_PORT") or NIXL_SIDE_CHANNEL_PORT
+        )
 
     def kv_transfer(self, params):
         """Plays vLLM's NixlConnector: a prefill asked to hand off the KV
@@ -242,9 +301,16 @@ class Engine:
             }, True
         if not params.get("do_remote_prefill"):
             return {}, True
-        result = {"host": params.get("remote_host"), "port": params.get("remote_port"), "connected": False, "error": None}
+        result = {
+            "host": params.get("remote_host"),
+            "port": params.get("remote_port"),
+            "connected": False,
+            "error": None,
+        }
         try:
-            socket.create_connection((result["host"], int(result["port"])), timeout=CONNECT_TIMEOUT_SECONDS).close()
+            socket.create_connection(
+                (result["host"], int(result["port"])), timeout=CONNECT_TIMEOUT_SECONDS
+            ).close()
             result["connected"] = True
         except (OSError, TypeError, ValueError) as err:
             result["error"] = str(err)
@@ -260,7 +326,11 @@ def handler_for(engine, server_name):
             pass
 
         def reply(self, status, payload, content_type="application/json"):
-            body = payload.encode() if isinstance(payload, str) else json.dumps(payload).encode()
+            body = (
+                payload.encode()
+                if isinstance(payload, str)
+                else json.dumps(payload).encode()
+            )
             self.send_response(status)
             self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(body)))
@@ -268,7 +338,15 @@ def handler_for(engine, server_name):
             self.wfile.write(body)
 
         def record(self, body=None):
-            log("FAKE_ENGINE_REQUEST", {"server": server_name, "method": self.command, "path": self.path, "body": body})
+            log(
+                "FAKE_ENGINE_REQUEST",
+                {
+                    "server": server_name,
+                    "method": self.command,
+                    "path": self.path,
+                    "body": body,
+                },
+            )
 
         def do_GET(self):
             self.record()
@@ -290,7 +368,13 @@ def handler_for(engine, server_name):
                 self.reply(200, engine.model_info())
             elif path == "/v1/models":
                 name = engine.info["servedModelName"]
-                self.reply(200, {"object": "list", "data": [{"id": name, "object": "model", "owned_by": "fake"}]})
+                self.reply(
+                    200,
+                    {
+                        "object": "list",
+                        "data": [{"id": name, "object": "model", "owned_by": "fake"}],
+                    },
+                )
             elif path == "/metrics" and engine.info["metrics"]:
                 self.reply(200, engine.metrics(), "text/plain; version=0.0.4")
             elif path == "/get_load":
@@ -298,9 +382,25 @@ def handler_for(engine, server_name):
             else:
                 self.reply(404, {"error": f"fake engine does not serve {path}"})
 
+        def read_body(self):
+            # llm-d's proxies send request bodies chunked.
+            if self.headers.get("Transfer-Encoding", "").lower() != "chunked":
+                length = int(self.headers.get("Content-Length") or 0)
+                return self.rfile.read(length) if length else b""
+            raw = b""
+            while True:
+                size = int(self.rfile.readline().split(b";")[0].strip() or b"0", 16)
+                if size == 0:
+                    break
+                raw += self.rfile.read(size)
+                self.rfile.readline()
+            # Trailers, if any, end with an empty line.
+            while self.rfile.readline().strip():
+                pass
+            return raw
+
         def do_POST(self):
-            length = int(self.headers.get("Content-Length") or 0)
-            raw = self.rfile.read(length) if length else b""
+            raw = self.read_body()
             try:
                 body = json.loads(raw) if raw else {}
             except ValueError:
@@ -314,12 +414,19 @@ def handler_for(engine, server_name):
                     self.reply(404, {"error": f"fake engine does not serve {path}"})
                 return
             engine.request_served()
-            if engine.info["disaggregationMode"] == "decode" and not engine.reach_bootstrap(body):
-                self.reply(502, {"error": "decode could not reach the prefill bootstrap server"})
+            if engine.info[
+                "disaggregationMode"
+            ] == "decode" and not engine.reach_bootstrap(body):
+                self.reply(
+                    502,
+                    {"error": "decode could not reach the prefill bootstrap server"},
+                )
                 return
             extra, ok = engine.kv_transfer(body.get("kv_transfer_params") or {})
             if not ok:
-                self.reply(502, {"error": "decode could not reach the prefill KV side channel"})
+                self.reply(
+                    502, {"error": "decode could not reach the prefill KV side channel"}
+                )
                 return
             self.reply(200, engine.completion(path, body, extra))
 
@@ -353,11 +460,19 @@ def join_leader(engine):
     deadline = time.time() + LEADER_WAIT_SECONDS
     attempt = 0
     while time.time() < deadline:
-        result = {"role": "worker", "leader": host, "resolved": None, "connected": False, "error": None}
+        result = {
+            "role": "worker",
+            "leader": host,
+            "resolved": None,
+            "connected": False,
+            "error": None,
+        }
         try:
             result["resolved"] = socket.gethostbyname(host)
             if port:
-                socket.create_connection((host, int(port)), timeout=CONNECT_TIMEOUT_SECONDS).close()
+                socket.create_connection(
+                    (host, int(port)), timeout=CONNECT_TIMEOUT_SECONDS
+                ).close()
                 result["connected"] = True
             log("FAKE_ENGINE_DIST", result)
             return
@@ -373,7 +488,11 @@ def join_leader(engine):
 def main(runtime, argv):
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     engine = Engine(runtime, argv)
-    env = {name: value for name, value in os.environ.items() if name.startswith(LOGGED_ENV_PREFIXES)}
+    env = {
+        name: value
+        for name, value in os.environ.items()
+        if name.startswith(LOGGED_ENV_PREFIXES)
+    }
     log("FAKE_ENGINE_START", {"argv": argv, "env": env, "parsed": engine.info})
     # The kubelet expands $(VAR) only for variables in the container env; a
     # real engine would fail on the literal, so this one does too.
@@ -397,10 +516,17 @@ def main(runtime, argv):
         serve(engine, info["port"], "http")
     # Every node of a prefill group runs with the bootstrap port, but only the
     # leader hosts the bootstrap server decode servers reach.
-    if info["disaggregationMode"] == "prefill" and info["bootstrapPort"] and info["nodeRank"] == 0:
+    if (
+        info["disaggregationMode"] == "prefill"
+        and info["bootstrapPort"]
+        and info["nodeRank"] == 0
+    ):
         serve(engine, info["bootstrapPort"], "bootstrap")
     if info["kvTransferConfig"] and info["port"]:
-        listen(engine.side_channel_port(), lambda peer: log("FAKE_ENGINE_KV", {"role": "prefill", "peer": peer}))
+        listen(
+            engine.side_channel_port(),
+            lambda peer: log("FAKE_ENGINE_KV", {"role": "prefill", "peer": peer}),
+        )
     while True:
         time.sleep(3600)
 

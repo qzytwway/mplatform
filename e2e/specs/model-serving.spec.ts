@@ -28,7 +28,6 @@ import {
 } from '../helpers/kube'
 import {
   argValue,
-  bootstrapAnnotation,
   createReadyService,
   createService,
   deleteNamespaceServices,
@@ -45,16 +44,14 @@ import {
   ModelServingAPI,
   multusAnnotation,
   podMonitorCRD,
-  podURL,
-  postFromPod,
   roleLabel,
   serviceGet,
   serviceLabel,
   servicePods,
   tryCreateService,
   waitForEngineLaunch,
+  waitForPDServing,
   waitForPods,
-  waitForRouterWorkers,
   waitForServiceReady,
   workerIndexLabel,
   workloadWarnings,
@@ -103,7 +100,6 @@ function pdService(
     pd: {
       prefill: { replicas: 1, groupSize: 1, gpuCount: 1 },
       decode: { replicas: 1, groupSize: 1, gpuCount: 1 },
-      routerImage: modelServing.routerImage,
       ...pd,
     },
     rdma: { mode: 'device-plugin', resource: 'rdma/hca', resourceCount: 1 },
@@ -330,6 +326,10 @@ test.describe('model serving', () => {
         !(status.installed && status.lws && status.disaggregatedSet),
         'LWS is not installed: the installation scenario failed'
       )
+      // llm-d routes every pd service, and stays installed for the suite.
+      if (!(await api.llmdStatus()).inferencePool) {
+        await expectJSON(await api.installLLMD(), 201)
+      }
     })
 
     test('single node vLLM and SGLang get tensor parallelism from gpuCount', async () => {
@@ -618,7 +618,7 @@ test.describe('model serving', () => {
       await deleteServiceAndWaitGone(api, namespace, vllm.name)
     })
 
-    test('pd on single nodes is wired to the SGLang router', async () => {
+    test('pd on single nodes is wired to the llm-d router', async () => {
       const req = pdService(
         'pd-basic',
         {
@@ -676,16 +676,12 @@ test.describe('model serving', () => {
       const decode = servicePods(namespace, req.name, `${roleLabel}=decode`)
       expect(prefill).toHaveLength(1)
       expect(decode).toHaveLength(1)
-      expect
-        .soft(prefill[0].metadata.annotations?.[bootstrapAnnotation])
-        .toBe('8998')
-      expect
-        .soft(decode[0].metadata.annotations?.[bootstrapAnnotation])
-        .toBeUndefined()
 
       const prefillRun = engineLaunch(namespace, prefill[0].metadata.name)
       const decodeRun = engineLaunch(namespace, decode[0].metadata.name)
-      const common = [
+      // The routing proxy of a decode pod takes the serving port, in front
+      // of its engine.
+      const common = (port: string) => [
         '--model-path',
         modelMount,
         '--served-model-name',
@@ -693,13 +689,13 @@ test.describe('model serving', () => {
         '--host',
         '0.0.0.0',
         '--port',
-        '8000',
+        port,
         '--enable-metrics',
       ]
       expect
         .soft(prefillRun.argv)
         .toEqual([
-          ...common,
+          ...common('8000'),
           '--disaggregation-mode',
           'prefill',
           '--disaggregation-bootstrap-port',
@@ -713,7 +709,7 @@ test.describe('model serving', () => {
       expect
         .soft(decodeRun.argv)
         .toEqual([
-          ...common,
+          ...common('8200'),
           '--disaggregation-mode',
           'decode',
           '--disaggregation-transfer-backend',
@@ -732,14 +728,21 @@ test.describe('model serving', () => {
           .toBe('1')
       }
 
-      // The router and the RBAC its pod discovery needs.
+      // The llm-d router and the RBAC its endpoint picker needs.
       const routerName = `${req.name}-router`
       const role = getObject<{ rules: unknown }>('role', namespace, routerName)
+      const read = ['get', 'list', 'watch']
       expect.soft(role?.rules).toEqual([
+        { apiGroups: [''], resources: ['pods'], verbs: read },
         {
-          apiGroups: [''],
-          resources: ['pods'],
-          verbs: ['get', 'list', 'watch'],
+          apiGroups: ['inference.networking.k8s.io'],
+          resources: ['inferencepools'],
+          verbs: read,
+        },
+        {
+          apiGroups: ['llm-d.ai'],
+          resources: ['inferenceobjectives', 'inferencemodelrewrites'],
+          verbs: read,
         },
       ])
       expect.soft(getObject('rolebinding', namespace, routerName)).toBeTruthy()
@@ -748,7 +751,10 @@ test.describe('model serving', () => {
         .toBeTruthy()
       const [router] = servicePods(namespace, req.name, `${roleLabel}=router`)
       expect.soft(router.spec.serviceAccountName).toBe(routerName)
-      expect.soft(runtimeContainer(router).image).toBe(modelServing.routerImage)
+      expect
+        .soft(router.spec.containers.map((container) => container.name))
+        .toEqual(['epp', 'envoy'])
+      expect.soft(getObject('inferencepool', namespace, req.name)).toBeTruthy()
       expect
         .soft(getObject<Service>('service', namespace, req.name)?.spec.selector)
         .toEqual({
@@ -757,37 +763,17 @@ test.describe('model serving', () => {
           [roleLabel]: 'router',
         })
 
-      const workers = await waitForRouterWorkers(namespace, req.name, {
-        prefill: 1,
-        decode: 1,
-      })
-      expect.soft(workers).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({
-            type: 'prefill',
-            url: podURL(prefill[0]),
-            bootstrapPort: 8998,
-          }),
-          expect.objectContaining({ type: 'decode', url: podURL(decode[0]) }),
-        ])
-      )
-      const routerLog = kubectl(['logs', '-n', namespace, router.metadata.name])
-      expect.soft(routerLog).not.toMatch(/forbidden/i)
-
       // A request through the Service reaches both roles with the bootstrap
       // address of the prefill server, and decode answers it.
-      const reply = JSON.parse(
-        postFromPod(
-          namespace,
-          router.metadata.name,
-          `http://${req.name}.${namespace}.svc:8000/v1/chat/completions`,
-          {
-            model: modelName,
-            messages: [{ role: 'user', content: 'hello' }],
-            max_tokens: 4,
-          }
-        )
-      )
+      const reply = await waitForPDServing(namespace, req.name, modelName)
+      const routerLog = kubectl([
+        'logs',
+        '-n',
+        namespace,
+        router.metadata.name,
+        '--all-containers',
+      ])
+      expect.soft(routerLog).not.toMatch(/forbidden/i)
       expect
         .soft(reply.choices?.[0]?.message?.content)
         .toBe('fake decode reply')
@@ -803,20 +789,19 @@ test.describe('model serving', () => {
         bootstrap_port: 8998,
       })
       const bootstraps = engineBootstraps(namespace, decode[0].metadata.name)
-      expect.soft(bootstraps).toEqual([
-        expect.objectContaining({
-          host: prefill[0].status.podIP,
-          port: 8998,
-          status: 200,
-        }),
-      ])
+      // The last of them, as the request is retried until the router is up.
+      expect.soft(bootstraps.at(-1)).toMatchObject({
+        host: prefill[0].status.podIP,
+        port: 8998,
+        status: 200,
+      })
       expect
         .soft(
           prefillRequests
             .filter((item) => item.server === 'bootstrap')
             .map((item) => item.path)
         )
-        .toEqual([`/route?bootstrap_room=${bootstraps[0]?.room}`])
+        .toContain(`/route?bootstrap_room=${bootstraps.at(-1)?.room}`)
 
       const detail = await expectJSON<InferenceService>(
         await api.getService(namespace, req.name),
@@ -853,7 +838,7 @@ test.describe('model serving', () => {
       await deleteServiceAndWaitGone(api, namespace, req.name)
     })
 
-    test('pd with a multi node prefill exposes only its leader to the router', async () => {
+    test('pd with a multi node prefill exposes only its leader to the llm-d router', async () => {
       const req = pdService('pd-multinode', {
         prefill: { replicas: 1, groupSize: 2, gpuCount: 1 },
         decode: { replicas: 1, groupSize: 1, gpuCount: 1 },
@@ -881,9 +866,6 @@ test.describe('model serving', () => {
       const leader = leaderOf(prefill)
       const [worker] = workersOf(prefill)
       expect(worker).toBeTruthy()
-      expect
-        .soft(worker.metadata.annotations?.[bootstrapAnnotation])
-        .toBe('8998')
       const leaderRun = await expectExpandedGroupArgs(leader, 'sglang', {
         size: 2,
         rank: 0,
@@ -907,15 +889,14 @@ test.describe('model serving', () => {
       expect.soft(decodeRun.argv).not.toContain('--dist-init-addr')
       expect.soft(decodeRun.argv).not.toContain('--tp')
 
-      const workers = await waitForRouterWorkers(namespace, req.name, {
-        prefill: 1,
-        decode: 1,
-      })
-      const prefillURLs = workers
-        .filter((item) => item.type === 'prefill')
-        .map((item) => item.url)
-      expect.soft(prefillURLs).toEqual([podURL(leader)])
-      expect.soft(prefillURLs).not.toContain(podURL(worker))
+      // Only the leader serves HTTP, so only it is sent the prefill.
+      await waitForPDServing(namespace, req.name, modelName)
+      const chats = (pod: Pod) =>
+        engineRequests(namespace, pod.metadata.name).filter(
+          (item) => item.path === '/v1/chat/completions'
+        )
+      expect.soft(chats(leader)).not.toEqual([])
+      expect.soft(chats(worker)).toEqual([])
 
       const detail = await expectJSON<InferenceService>(
         await api.getService(namespace, req.name),
@@ -1006,10 +987,6 @@ test.describe('model serving', () => {
           .soft(argValue(argv, '--disaggregation-transfer-backend'))
           .toBe('mooncake')
       }
-      const [prefillPod] = roles
-      expect
-        .soft(prefillPod.metadata.annotations?.[bootstrapAnnotation])
-        .toBe('8998')
       const [router] = servicePods(namespace, pd.name, `${roleLabel}=router`)
       expect
         .soft(runtimeContainer(router).resources?.limits?.['rdma/hca'])
@@ -1017,7 +994,7 @@ test.describe('model serving', () => {
       expect
         .soft(router.metadata.annotations?.[multusAnnotation])
         .toBeUndefined()
-      await waitForRouterWorkers(namespace, pd.name, { prefill: 1, decode: 1 })
+      await waitForPDServing(namespace, pd.name, modelName)
 
       for (const pod of servicePods(namespace, multi.name)) {
         expectRDMA(pod, '2', 'rdma-a,rdma-b')
@@ -1037,16 +1014,13 @@ test.describe('model serving', () => {
       }
     })
 
-    test('rdma in host mode runs groups in the node network with cluster DNS', async () => {
+    test('rdma in host mode runs multi node groups in the node network with cluster DNS, and is refused for pd', async () => {
       const multi = service({
         name: 'multi-host',
         mode: 'multi',
         groupSize: 2,
         rdma: { mode: 'host' },
       })
-      const pd = pdService('pd-host', {}, { rdma: { mode: 'host' } })
-      // Leaders in the node network all bind port 8000, so one service at a
-      // time fits the two worker nodes.
       await createService(api, multi)
       const pods = await waitForPods(namespace, multi.name, {
         pods: 2,
@@ -1077,31 +1051,12 @@ test.describe('model serving', () => {
       await expectServiceServesModel(multi.name, [leader])
       await deleteServiceAndWaitGone(api, namespace, multi.name)
 
-      await createReadyService(api, pd, { pods: 3 })
-      const prefill = servicePods(namespace, pd.name, `${roleLabel}=prefill`)
-      const decode = servicePods(namespace, pd.name, `${roleLabel}=decode`)
-      for (const pod of [...prefill, ...decode]) {
-        expect.soft(pod.spec.hostNetwork, pod.metadata.name).toBe(true)
-        expect
-          .soft(pod.spec.dnsPolicy, pod.metadata.name)
-          .toBe('ClusterFirstWithHostNet')
-        expect
-          .soft(
-            runtimeContainer(pod).securityContext?.privileged,
-            pod.metadata.name
-          )
-          .toBe(true)
-      }
-      const [router] = servicePods(namespace, pd.name, `${roleLabel}=router`)
-      expect.soft(router.spec.hostNetwork).toBeFalsy()
-      const workers = await waitForRouterWorkers(namespace, pd.name, {
-        prefill: 1,
-        decode: 1,
-      })
-      expect
-        .soft(workers.map((item) => item.url).sort())
-        .toEqual([podURL(prefill[0]), podURL(decode[0])].sort())
-      await deleteServiceAndWaitGone(api, namespace, pd.name)
+      // llm-d's routing proxy would forward requests for anyone who reaches
+      // the node, so a pd service cannot run in the node network.
+      const refused = await api.createService(
+        pdService('pd-host', {}, { rdma: { mode: 'host' } })
+      )
+      expect(refused.status(), await refused.text()).toBe(400)
     })
 
     test('kv transfer backends set the mooncake tcp and nixl options', async () => {
@@ -1169,7 +1124,7 @@ test.describe('model serving', () => {
           .toBeUndefined()
         expect.soft(nixlRun.env.MC_FORCE_TCP).toBeUndefined()
       }
-      await waitForRouterWorkers(namespace, tcp.name, { prefill: 1, decode: 1 })
+      await waitForPDServing(namespace, tcp.name, modelName)
       await deleteServiceAndWaitGone(api, namespace, tcp.name)
       await deleteServiceAndWaitGone(api, namespace, nixl.name)
 
@@ -1308,9 +1263,9 @@ test.describe('model serving', () => {
         )
         .toEqual(['prefill=2', 'decode=2'])
       await waitForServiceReady(api, namespace, pd.name, { pods: 5 })
-      await waitForRouterWorkers(namespace, pd.name, { prefill: 2, decode: 2 })
+      await waitForPDServing(namespace, pd.name, modelName)
 
-      // The router follows scale-down too.
+      // The router keeps serving after a scale-down too.
       await expectJSON(
         await api.scaleService(namespace, pd.name, {
           prefillReplicas: 1,
@@ -1319,14 +1274,7 @@ test.describe('model serving', () => {
         200
       )
       await waitForServiceReady(api, namespace, pd.name, { pods: 4 })
-      const workers = await waitForRouterWorkers(namespace, pd.name, {
-        prefill: 1,
-        decode: 2,
-      })
-      const [prefill] = servicePods(namespace, pd.name, `${roleLabel}=prefill`)
-      expect
-        .soft(workers.find((item) => item.type === 'prefill')?.url)
-        .toBe(podURL(prefill))
+      await waitForPDServing(namespace, pd.name, modelName)
 
       await deleteServiceAndWaitGone(api, namespace, single.name)
       await deleteServiceAndWaitGone(api, namespace, pd.name)
@@ -1349,93 +1297,6 @@ test.describe('model serving', () => {
         )
       )
       expect(response.status(), await response.text()).toBe(400)
-    })
-
-    test('the router scales apart from the pd roles', async () => {
-      const req = pdService('pd-router', { routerReplicas: 2 })
-      const routerName = `${req.name}-router`
-      const routerReplicas = () =>
-        getObject<Deployment>('deployment', namespace, routerName)?.spec
-          .replicas
-      // Every router replica finds the same workers on its own.
-      const expectEachRouterFinds = async (expected: {
-        prefill: number
-        decode: number
-      }) => {
-        for (const router of servicePods(
-          namespace,
-          req.name,
-          `${roleLabel}=router`
-        )) {
-          await waitForRouterWorkers(namespace, req.name, expected, {
-            pod: router.metadata.name,
-          })
-        }
-      }
-      await createReadyService(api, req, { pods: 4 })
-      expect.soft(routerReplicas()).toBe(2)
-      await expectEachRouterFinds({ prefill: 1, decode: 1 })
-
-      // Leaving routerReplicas out leaves the router alone.
-      await expectJSON(
-        await api.scaleService(namespace, req.name, {
-          prefillReplicas: 1,
-          decodeReplicas: 2,
-        }),
-        200
-      )
-      await waitForServiceReady(api, namespace, req.name, { pods: 5 })
-      expect.soft(routerReplicas()).toBe(2)
-      await expectEachRouterFinds({ prefill: 1, decode: 2 })
-
-      const scaled = await expectJSON<InferenceService>(
-        await api.scaleService(namespace, req.name, {
-          prefillReplicas: 1,
-          decodeReplicas: 2,
-          routerReplicas: 1,
-        }),
-        200
-      )
-      expect
-        .soft(scaled.roles)
-        .toEqual(
-          expect.arrayContaining([
-            expect.objectContaining({ name: 'router', replicas: 1 }),
-          ])
-        )
-      expect.soft(routerReplicas()).toBe(1)
-      await waitForServiceReady(api, namespace, req.name, { pods: 4 })
-      await expectEachRouterFinds({ prefill: 1, decode: 2 })
-
-      const invalid = await api.scaleService(namespace, req.name, {
-        prefillReplicas: 1,
-        decodeReplicas: 2,
-        routerReplicas: 0,
-      })
-      expect.soft(invalid.status(), await invalid.text()).toBe(400)
-
-      // Without its router, a service cannot scale one, and nothing changes.
-      kubectl(['delete', 'deployment', routerName, '-n', namespace])
-      const missing = await api.scaleService(namespace, req.name, {
-        prefillReplicas: 2,
-        decodeReplicas: 2,
-        routerReplicas: 2,
-      })
-      expect.soft(missing.status(), await missing.text()).toBe(400)
-      expect
-        .soft(
-          getObject<DisaggregatedSet>(
-            'disaggregatedset',
-            namespace,
-            req.name
-          )?.spec.roles.map(
-            (role: { name: string; spec: { replicas: number } }) =>
-              `${role.name}=${role.spec.replicas}`
-          )
-        )
-        .toEqual(['prefill=1', 'decode=2'])
-
-      await deleteServiceAndWaitGone(api, namespace, req.name)
     })
 
     test('a cluster with the PodMonitor CRD gets a PodMonitor per service that scrapes leaders', async () => {
@@ -1516,15 +1377,16 @@ test.describe('model serving', () => {
     test('vllm pd points decode at the NIXL side channel of prefill', async () => {
       const req = pdService(
         'vllm-pd',
-        { routerImage: modelServing.vllmRouterImage, transferBackend: 'nixl' },
+        { transferBackend: 'nixl' },
         { runtime: 'vllm', rdma: undefined }
       )
       await createReadyService(api, req, { pods: 3 })
       const [prefill] = servicePods(namespace, req.name, `${roleLabel}=prefill`)
       const [decode] = servicePods(namespace, req.name, `${roleLabel}=decode`)
-      for (const [pod, kvRole] of [
-        [prefill, 'kv_producer'],
-        [decode, 'kv_consumer'],
+      // The routing proxy of the decode pod takes the serving port.
+      for (const [pod, kvRole, port] of [
+        [prefill, 'kv_producer', 8000],
+        [decode, 'kv_consumer', 8200],
       ] as const) {
         const run = engineLaunch(namespace, pod.metadata.name)
         expect
@@ -1533,32 +1395,14 @@ test.describe('model serving', () => {
         expect.soft(run.env.VLLM_NIXL_SIDE_CHANNEL_HOST).toBe(pod.status.podIP)
         expect
           .soft(runtimeContainer(pod).ports?.map((port) => port.containerPort))
-          .toEqual([8000, 5600])
+          .toEqual([port, 5600])
       }
       const [router] = servicePods(namespace, req.name, `${roleLabel}=router`)
-      expect.soft(runtimeContainer(router).command).toEqual(['vllm-router'])
-      expect.soft(runtimeContainer(router).env).toBeUndefined()
-
-      const workers = await waitForRouterWorkers(namespace, req.name, {
-        prefill: 1,
-        decode: 1,
-      })
       expect
-        .soft(workers.map((item) => item.url).sort())
-        .toEqual([podURL(prefill), podURL(decode)].sort())
+        .soft(router.spec.containers.map((container) => container.name))
+        .toEqual(['epp', 'envoy'])
 
-      const reply = JSON.parse(
-        postFromPod(
-          namespace,
-          prefill.metadata.name,
-          `http://${req.name}.${namespace}.svc:8000/v1/chat/completions`,
-          {
-            model: modelName,
-            messages: [{ role: 'user', content: 'hello' }],
-            max_tokens: 4,
-          }
-        )
-      )
+      const reply = await waitForPDServing(namespace, req.name, modelName)
       expect
         .soft(reply.choices?.[0]?.message?.content)
         .toBe('fake engine reply')
@@ -1568,16 +1412,21 @@ test.describe('model serving', () => {
       expect
         .soft(prefillChat?.body?.kv_transfer_params)
         .toMatchObject({ do_remote_decode: true })
-      expect.soft(engineKVTransfers(namespace, decode.metadata.name)).toEqual([
-        expect.objectContaining({
+      expect
+        .soft(engineKVTransfers(namespace, decode.metadata.name).at(-1))
+        .toMatchObject({
           host: prefill.status.podIP,
           port: 5600,
           connected: true,
-        }),
+        })
+      const routerLog = kubectl([
+        'logs',
+        '-n',
+        namespace,
+        router.metadata.name,
+        '--all-containers',
       ])
-      const routerLog = kubectl(['logs', '-n', namespace, router.metadata.name])
       expect.soft(routerLog).not.toMatch(/forbidden/i)
-      expect.soft(routerLog).not.toMatch(/huggingface|tokenizer/i)
 
       await deleteServiceAndWaitGone(api, namespace, req.name)
     })
@@ -1887,7 +1736,7 @@ test.describe('model serving', () => {
       await deleteServiceAndWaitGone(api, namespace, req.name)
     })
 
-    test('editing a pd service rolls out a new revision and updates its router', async () => {
+    test('editing a pd service rolls out a new revision that the llm-d router serves', async () => {
       const req = pdService('edit-pd')
       await createReadyService(api, req, { pods: 3 })
       const revisions = () =>
@@ -1910,7 +1759,6 @@ test.describe('model serving', () => {
           ...recorded,
           pd: {
             ...pd,
-            routerPolicy: 'round_robin',
             decode: {
               ...pd.decode,
               env: [{ name: 'E2E_MARK', value: 'decode-edited' }],
@@ -1944,13 +1792,10 @@ test.describe('model serving', () => {
         namespace,
         `${req.name}-router`
       )
-      expect
-        .soft(
-          argValue(router!.spec.template.spec.containers[0].args!, '--policy')
-        )
-        .toBe('round_robin')
       expect.soft(router?.spec.replicas).toBe(1)
-      await waitForRouterWorkers(namespace, req.name, { prefill: 1, decode: 1 })
+      // The rollout screener lets requests through once a revision has both
+      // roles ready.
+      await waitForPDServing(namespace, req.name, modelName)
 
       await deleteServiceAndWaitGone(api, namespace, req.name)
     })

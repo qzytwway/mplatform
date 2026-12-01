@@ -72,6 +72,15 @@ describe('ServiceRoutingFields', () => {
     expect(screen.getByText(INSTALL_HINT)).toBeInTheDocument()
   })
 
+  it('locks PD to llm-d, its only routing', () => {
+    renderFields({ mode: 'pd', routing: 'llm-d' })
+
+    expect(routingSelect()).toBeDisabled()
+    expect(routingSelect()).toHaveTextContent(
+      'modelServing.services.routings.llm-d'
+    )
+  })
+
   it('offers llm-d once the cluster can run it', () => {
     const onRoutingChange = vi.fn()
     renderFields({ onRoutingChange })

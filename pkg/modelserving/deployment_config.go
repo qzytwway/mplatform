@@ -34,7 +34,6 @@ type deploymentConfig struct {
 	// Set in pd mode only.
 	TransferBackend string `json:"transferBackend,omitempty"`
 	IBDevices       string `json:"ibDevices,omitempty"`
-	RouterPolicy    string `json:"routerPolicy,omitempty"`
 	// Routing is llm-d for services the llm-d Router routes, otherwise empty.
 	Routing string `json:"routing,omitempty"`
 }
@@ -127,17 +126,14 @@ func readPDConfig(config *deploymentConfig, workload *unstructured.Unstructured,
 			config.TransferBackend, config.IBDevices = backend, ibDevices
 		}
 	}
-	config.RouterPolicy = annotations[routerPolicyAnnotation]
 	if router != nil {
-		routerRole := readRouterConfig(router)
-		config.Roles = append(config.Roles, routerRole)
-		config.RouterPolicy = argValue(routerRole.Pods[0].Args, "--policy")
+		config.Roles = append(config.Roles, readRouterConfig(router))
 	}
 	return nil
 }
 
-// readRouterConfig reads a router from its first container: the engine
-// router, or the llm-d Router's endpoint picker.
+// readRouterConfig reads the llm-d Router from its first container, the
+// endpoint picker.
 func readRouterConfig(router *appsv1.Deployment) roleConfig {
 	role := roleConfig{Name: roleRouter, Pods: []podConfig{readPodConfig("", &router.Spec.Template)}}
 	if router.Spec.Replicas != nil {
