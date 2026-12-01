@@ -126,7 +126,7 @@ export const DEFAULT_PD_ROLE: PDRoleValues = {
   tolerations: '',
 }
 
-// The backend picks the same default when a request names no transfer backend.
+// The server defaults a request that names no transfer backend the same way.
 export function defaultTransferBackend(
   engine: Engine,
   rdma: RDMAChoice
