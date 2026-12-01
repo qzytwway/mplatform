@@ -2,6 +2,7 @@ package ai
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -29,6 +30,14 @@ func permissionNamespace(resource resourceInfo, namespace string) string {
 	return namespace
 }
 
+// errNoPermissionRule is what a tool without a case in requiredToolPermissions
+// is refused with.
+var errNoPermissionRule = errors.New("tool has no permission rule")
+
+// requiredToolPermissions returns what a user must be allowed to do to call
+// a tool. Every tool has a case here, also when it needs no permission: a
+// tool without one fails with errNoPermissionRule, so a rule forgotten on a
+// new tool refuses the tool instead of opening it to everyone.
 func requiredToolPermissions(ctx context.Context, cs *cluster.ClientSet, toolName string, args map[string]interface{}) ([]toolPermission, error) {
 	switch toolName {
 	case "get_resource", "describe_resource":
@@ -93,8 +102,11 @@ func requiredToolPermissions(ctx context.Context, cs *cluster.ClientSet, toolNam
 			Verb:      string(common.VerbGet),
 			Namespace: common.AllNamespaces,
 		}}, nil
-	default:
+	case listInferenceServicesTool, describeInferenceServiceTool, inferenceServiceGPUsTool, inferenceServiceMetricsTool:
+		// Admin only, which AuthorizeTool checks from adminOnlyTools.
 		return nil, nil
+	default:
+		return nil, errNoPermissionRule
 	}
 }
 
@@ -123,7 +135,9 @@ func AuthorizeTool(c *gin.Context, cs *cluster.ClientSet, toolName string, args 
 	}
 
 	permissions, err := requiredToolPermissions(c.Request.Context(), cs, toolName, args)
-	if err != nil {
+	if errors.Is(err, errNoPermissionRule) {
+		return unknownTool(toolName), true
+	} else if err != nil {
 		return "Error: " + err.Error(), true
 	}
 
@@ -174,6 +188,10 @@ func ExecuteTool(ctx context.Context, c *gin.Context, cs *cluster.ClientSet, too
 	case "query_prometheus":
 		return executeQueryPrometheus(ctx, cs, args)
 	default:
-		return fmt.Sprintf("Unknown tool: %s", toolName), true
+		return unknownTool(toolName), true
 	}
+}
+
+func unknownTool(toolName string) string {
+	return fmt.Sprintf("Unknown tool: %s", toolName)
 }
