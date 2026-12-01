@@ -42,6 +42,8 @@ const (
 )
 
 var (
+	gatewayRelease = addonRelease{gatewayChartName, gatewayReleaseName, gatewayNamespace}
+
 	prometheusListGVK = schema.GroupVersionKind{Group: "monitoring.coreos.com", Version: "v1", Kind: "PrometheusList"}
 
 	errNoDefaultStorageClass = errors.New("the cluster has no default StorageClass, which the gateway's Redis needs to keep quotas")
@@ -216,11 +218,9 @@ func syncNewGateway(ctx context.Context, cs *cluster.ClientSet) error {
 
 // installGatewayRelease returns the response status with the error.
 func installGatewayRelease(c *gin.Context, cs *cluster.ClientSet, gateway *model.ModelGateway) (int, error) {
-	loadedChart, err := helmutil.LoadLocalChart(gatewayChartName)
-	if errors.Is(err, helmutil.ErrLocalChartNotFound) {
-		return http.StatusBadRequest, err
-	} else if err != nil {
-		return http.StatusInternalServerError, err
+	loadedChart, status, err := gatewayRelease.loadChart()
+	if err != nil {
+		return status, err
 	}
 	metrics, err := gatewayMetricsValues(c.Request.Context(), cs)
 	if err != nil {
@@ -232,23 +232,8 @@ func installGatewayRelease(c *gin.Context, cs *cluster.ClientSet, gateway *model
 	} else if err != nil {
 		return http.StatusInternalServerError, err
 	}
-	cfg, err := helmutil.NewActionConfig(cs.K8sClient.Configuration, gatewayNamespace)
-	if err != nil {
-		return http.StatusInternalServerError, err
-	}
 	operatorID := c.MustGet("user").(model.User).ID
-	uninstallOpts := helmutil.UninstallReleaseOptions{Timeout: lwsActionTimeout}
-	if err := helmutil.ClaimReleaseName(cfg, cs.Name, operatorID, gatewayReleaseName, gatewayNamespace, uninstallOpts); err != nil {
-		return installErrorStatus(err), err
-	}
-	err = helmutil.InstallPlatformRelease(c.Request.Context(), cfg, cs.Name, operatorID, loadedChart, gatewayValues(gateway, metrics, storageClass), helmutil.InstallReleaseOptions{
-		ReleaseName:     gatewayReleaseName,
-		Namespace:       gatewayNamespace,
-		Timeout:         lwsActionTimeout,
-		Description:     "Installed by MPlatform model serving",
-		CreateNamespace: true,
-	})
-	return installErrorStatus(err), err
+	return gatewayRelease.installChart(c.Request.Context(), cs, operatorID, loadedChart, gatewayValues(gateway, metrics, storageClass))
 }
 
 func (h *Handler) UninstallGateway(c *gin.Context) {
@@ -275,20 +260,14 @@ func (h *Handler) UninstallGateway(c *gin.Context) {
 		c.JSON(http.StatusConflict, gin.H{"error": "unpublish the inference services in this cluster first"})
 		return
 	}
-	cfg, err := helmutil.NewActionConfig(cs.K8sClient.Configuration, gatewayNamespace)
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-		return
-	}
 	// The plugins hold the callers' keys and are not part of the release.
 	err = deleteGatewayObjects(ctx, cs)
 	released := false
 	if err == nil {
-		released, err = helmutil.ReleaseExists(cfg, gatewayReleaseName)
+		released, err = gatewayRelease.installed(cs)
 	}
 	if err == nil && released {
-		opts := helmutil.UninstallReleaseOptions{Timeout: lwsActionTimeout, Description: "Uninstalled by MPlatform model serving"}
-		err = helmutil.UninstallPlatformRelease(cfg, cs.Name, c.MustGet("user").(model.User).ID, gatewayReleaseName, gatewayNamespace, opts)
+		err = gatewayRelease.uninstall(cs, c.MustGet("user").(model.User).ID)
 	}
 	if err == nil {
 		err = model.DB.Delete(gateway).Error

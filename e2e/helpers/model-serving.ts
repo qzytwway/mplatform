@@ -173,7 +173,12 @@ export interface LWSStatus {
   lws: boolean
   disaggregatedSet: boolean
   installed: boolean
-  chart: { name: string; version?: string; image?: string }
+  chart: {
+    name: string
+    version?: string
+    testedVersion?: string
+    images?: string[]
+  }
 }
 
 export async function expectJSON<T>(response: APIResponse, status: number) {

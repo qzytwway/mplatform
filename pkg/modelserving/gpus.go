@@ -261,7 +261,7 @@ func (h *Handler) SetGPUNodeMode(c *gin.Context) {
 // requireModeComponents returns the response status and error when the
 // component that serves a mode is not installed by the platform.
 func requireModeComponents(cs *cluster.ClientSet, mode string) (int, error) {
-	operator, err := releaseInstalled(cs, gpuOperatorNamespace, gpuOperatorReleaseName)
+	operator, err := gpuOperatorRelease.installed(cs)
 	if err != nil {
 		return http.StatusInternalServerError, err
 	}
@@ -271,7 +271,7 @@ func requireModeComponents(cs *cluster.ClientSet, mode string) (int, error) {
 	if mode != gpuModeVGPU {
 		return http.StatusOK, nil
 	}
-	hami, err := releaseInstalled(cs, hamiNamespace, hamiReleaseName)
+	hami, err := hamiRelease.installed(cs)
 	if err != nil {
 		return http.StatusInternalServerError, err
 	}

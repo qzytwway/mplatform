@@ -79,6 +79,12 @@ _Avoid_: Quota, TPM limit
 A Caller's total token budget, which rejects its requests once used up and never refills on its own.
 _Avoid_: Rate limit, credit, balance
 
+### Add-ons
+
+**Add-on**:
+Third-party software that the platform installs into a cluster for Inference Services to run on: LeaderWorkerSet, Fluid, the GPU Operator, HAMi, and the Higress behind the Gateway.
+_Avoid_: Component, platform component
+
 ### AI Assistant
 
 **AI Assistant**:

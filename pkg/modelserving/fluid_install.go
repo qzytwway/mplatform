@@ -2,15 +2,11 @@ package modelserving
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"strings"
-	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/qzytwway/mplatform/pkg/cluster"
-	"github.com/qzytwway/mplatform/pkg/helmutil"
-	"github.com/qzytwway/mplatform/pkg/model"
 	chart "helm.sh/helm/v4/pkg/chart/v2"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -23,7 +19,6 @@ const (
 	fluidChartName     = "fluid"
 	fluidReleaseName   = "fluid"
 	fluidNamespace     = "fluid-system"
-	fluidActionTimeout = 5 * time.Minute
 	fluidDatasetCRD    = "datasets.data.fluid.io"
 	testedFluidVersion = "1.0.8"
 	// datasetBound is the phase of a Dataset whose runtime serves its data.
@@ -33,7 +28,12 @@ const (
 	datasetMountPrefix = "dataset://"
 )
 
-var datasetGVK = schema.GroupVersionKind{Group: "data.fluid.io", Version: "v1alpha1", Kind: "Dataset"}
+var (
+	fluidRelease = addonRelease{fluidChartName, fluidReleaseName, fluidNamespace}
+	fluidAddon   = addon{release: fluidRelease, title: "Fluid", values: fluidValues, inUse: datasetsInUse}
+
+	datasetGVK = schema.GroupVersionKind{Group: "data.fluid.io", Version: "v1alpha1", Kind: "Dataset"}
+)
 
 // fluidValues installs the chart with its defaults; the runtime images it
 // hands its controllers follow the cluster image registry like the others.
@@ -110,12 +110,7 @@ func (h *Handler) GetFluid(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
-	cfg, err := helmutil.NewActionConfig(cs.K8sClient.Configuration, fluidNamespace)
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-		return
-	}
-	installed, err := helmutil.ReleaseExists(cfg, fluidReleaseName)
+	installed, err := fluidRelease.installed(cs)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
@@ -128,54 +123,16 @@ func (h *Handler) GetFluid(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"crd": crd, "installed": installed, "chart": chart})
 }
 
-func (h *Handler) InstallFluid(c *gin.Context) {
-	cs, err := h.cm.GetClientSet(c.Param("cluster"))
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-		return
-	}
-	loadedChart, err := helmutil.LoadLocalChart(fluidChartName)
-	if errors.Is(err, helmutil.ErrLocalChartNotFound) {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-		return
-	} else if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-		return
-	}
-	cfg, err := helmutil.NewActionConfig(cs.K8sClient.Configuration, fluidNamespace)
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-		return
-	}
-	operatorID := c.MustGet("user").(model.User).ID
-	uninstallOpts := helmutil.UninstallReleaseOptions{Timeout: fluidActionTimeout}
-	if err := helmutil.ClaimReleaseName(cfg, cs.Name, operatorID, fluidReleaseName, fluidNamespace, uninstallOpts); err != nil {
-		c.JSON(installErrorStatus(err), gin.H{"error": err.Error()})
-		return
-	}
-	err = helmutil.InstallPlatformRelease(c.Request.Context(), cfg, cs.Name, operatorID, loadedChart, fluidValues(loadedChart), helmutil.InstallReleaseOptions{
-		ReleaseName:     fluidReleaseName,
-		Namespace:       fluidNamespace,
-		Timeout:         fluidActionTimeout,
-		Description:     "Installed by MPlatform model serving",
-		CreateNamespace: true,
-	})
-	if err != nil {
-		c.JSON(installErrorStatus(err), gin.H{"error": err.Error()})
-		return
-	}
-	c.JSON(http.StatusCreated, gin.H{"message": "Fluid installed"})
-}
+func (h *Handler) InstallFluid(c *gin.Context) { h.install(c, fluidAddon) }
 
-// UninstallFluid refuses while Datasets exist: their volumes stop working
+func (h *Handler) UninstallFluid(c *gin.Context) { h.uninstall(c, fluidAddon) }
+
+// datasetsInUse keeps Fluid while Datasets exist: their volumes stop working
 // once the controllers that serve them are gone.
-func (h *Handler) UninstallFluid(c *gin.Context) {
-	h.uninstallComponent(c, platformComponent{"Fluid", fluidReleaseName, fluidNamespace, fluidActionTimeout},
-		func(ctx context.Context, cs *cluster.ClientSet) (string, error) {
-			datasets, err := listDatasets(ctx, cs)
-			if err != nil || len(datasets) == 0 {
-				return "", err
-			}
-			return "delete the Fluid Datasets in this cluster first, including those inference services reference models through", nil
-		})
+func datasetsInUse(ctx context.Context, cs *cluster.ClientSet) (string, error) {
+	datasets, err := listDatasets(ctx, cs)
+	if err != nil || len(datasets) == 0 {
+		return "", err
+	}
+	return "delete the Fluid Datasets in this cluster first, including those inference services reference models through", nil
 }
