@@ -38,6 +38,16 @@ type ContentBlock struct {
 	IsError       bool                   `json:"is_error,omitempty"`
 }
 
+// toolArguments are the arguments of a tool call block, never nil: a block
+// read back from JSON has lost the empty arguments of a Tool called without
+// any, and a provider takes an object there, not null.
+func (b ContentBlock) toolArguments() map[string]interface{} {
+	if b.Arguments == nil {
+		return map[string]interface{}{}
+	}
+	return b.Arguments
+}
+
 type ToolCall struct {
 	ID            string                 `json:"id"`
 	Name          string                 `json:"name"`
