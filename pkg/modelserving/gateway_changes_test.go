@@ -16,7 +16,9 @@ import (
 
 // These tests change a cluster's Gateway through clusterGateway and read
 // what the gateway then enforces: the plugins applied to the cluster and the
-// quotas held by its quota administration.
+// quotas held by its quota administration. Names and values the gateway
+// reads are written out, not taken from the production constants, so a
+// changed constant fails a test.
 
 // unlimitedTokens is the quota that exempts a caller from quota enforcement.
 const unlimitedTokens int64 = 1_000_000_000_000_000_000
@@ -82,7 +84,7 @@ func enforcesQuotas(quotaConfig map[string]any) bool {
 }
 
 func TestNewCallerMayOnlyCallItsModels(t *testing.T) {
-	services := append(servedModel("qwen", "qwen-7b", true), servedModel("llama", "llama-8b", true)...)
+	services := append(serviceWorkload("qwen", "qwen-7b", true), serviceWorkload("llama", "llama-8b", true)...)
 	cs, _ := setupGateway(t, testQuotaKey, interceptor.Funcs{}, append(services, crdObject(lwsCRD))...)
 
 	caller, key, err := clusterGateway{cs}.createCaller(context.Background(), &callerRequest{Name: " team-a ", Models: []string{"qwen-7b", "qwen-7b"}})
@@ -98,7 +100,7 @@ func TestNewCallerMayOnlyCallItsModels(t *testing.T) {
 }
 
 func TestCallerAllowedEveryModelMayCallEveryPublishedService(t *testing.T) {
-	services := append(servedModel("qwen", "qwen-7b", true), servedModel("llama", "llama-8b", true)...)
+	services := append(serviceWorkload("qwen", "qwen-7b", true), serviceWorkload("llama", "llama-8b", true)...)
 	cs, _ := setupGateway(t, testQuotaKey, interceptor.Funcs{}, append(services, crdObject(lwsCRD))...)
 
 	_, _, err := clusterGateway{cs}.createCaller(context.Background(), &callerRequest{Name: "team-a", AllowAll: true})
@@ -268,30 +270,37 @@ func TestDeleteCallerOnAGatewayWithoutQuotas(t *testing.T) {
 	assert.Empty(t, callerNames(t))
 }
 
-func TestPublishAndUnpublishAService(t *testing.T) {
-	cs, _ := setupGateway(t, testQuotaKey, interceptor.Funcs{}, append(servedModel("qwen", "qwen-7b", false), crdObject(lwsCRD))...)
+func TestPublishedServiceIsRoutedToItsCallers(t *testing.T) {
+	cs, _ := setupGateway(t, testQuotaKey, interceptor.Funcs{}, append(serviceWorkload("qwen", "qwen-7b", false), crdObject(lwsCRD))...)
 	saveCaller(t, model.ModelCaller{Name: "team-a", Enabled: true, AllowAll: true, APIKey: "sk-a"})
-	gw := clusterGateway{cs}
-	ctx := context.Background()
 
-	published, err := gw.setPublished(ctx, addonOperator, lwsCRD, qwenWorkload(t, cs), true)
+	published, err := clusterGateway{cs}.setPublished(context.Background(), addonOperator, lwsCRD, qwenWorkload(t, cs), true)
 
 	require.NoError(t, err)
 	assert.True(t, isPublished(published))
 	assert.True(t, qwenHasRoute(t, cs))
 	assert.Equal(t, []any{"team-a"}, allowedCallers(t, cs)["default/qwen-gateway"])
+	assert.Equal(t, []bool{true}, historyResults(t))
+}
 
-	unpublished, err := gw.setPublished(ctx, addonOperator, lwsCRD, published, false)
+func TestUnpublishedServiceLosesItsRouteAndRule(t *testing.T) {
+	cs, _ := setupGateway(t, testQuotaKey, interceptor.Funcs{}, append(serviceWorkload("qwen", "qwen-7b", true), crdObject(lwsCRD))...)
+	gw := clusterGateway{cs}
+	ctx := context.Background()
+	require.NoError(t, gw.sync(ctx))
+	require.Contains(t, allowedCallers(t, cs), "default/qwen-gateway")
+
+	unpublished, err := gw.setPublished(ctx, addonOperator, lwsCRD, qwenWorkload(t, cs), false)
 
 	require.NoError(t, err)
 	assert.False(t, isPublished(unpublished))
 	assert.False(t, qwenHasRoute(t, cs))
 	assert.NotContains(t, allowedCallers(t, cs), "default/qwen-gateway")
-	assert.Equal(t, []bool{true, true}, historyResults(t))
+	assert.Equal(t, []bool{true}, historyResults(t))
 }
 
 func TestPublishingAgainKeepsTheService(t *testing.T) {
-	cs, _ := setupGateway(t, testQuotaKey, interceptor.Funcs{}, append(servedModel("qwen", "qwen-7b", true), crdObject(lwsCRD))...)
+	cs, _ := setupGateway(t, testQuotaKey, interceptor.Funcs{}, append(serviceWorkload("qwen", "qwen-7b", true), crdObject(lwsCRD))...)
 
 	published, err := clusterGateway{cs}.setPublished(context.Background(), addonOperator, lwsCRD, qwenWorkload(t, cs), true)
 

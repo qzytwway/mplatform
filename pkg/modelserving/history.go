@@ -15,7 +15,8 @@ func recordHistory(c *gin.Context, cs *cluster.ClientSet, crd, opType string, pr
 	recordHistoryAs(c.MustGet("user").(model.User).ID, cs, crd, opType, prev, curr, opErr)
 }
 
-// recordHistoryAs is recordHistory for a change made outside a handler.
+// recordHistoryAs is recordHistory for code that has the operator but not
+// the request.
 func recordHistoryAs(operator uint, cs *cluster.ClientSet, crd, opType string, prev, curr *unstructured.Unstructured, opErr error) {
 	named := curr
 	if named == nil {

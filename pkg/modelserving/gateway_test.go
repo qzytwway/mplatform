@@ -155,9 +155,9 @@ func responseError(t *testing.T, body string) string {
 	return response.Error
 }
 
-// servedModel is an inference service of the model, published or not. A
-// published one has its gateway route.
-func servedModel(name, modelName string, published bool) []client.Object {
+// serviceWorkload is the workload of an Inference Service of the model,
+// published or not. A published one has its gateway route.
+func serviceWorkload(name, modelName string, published bool) []client.Object {
 	workload := existingWorkload(lwsGVK, "default", name)
 	workload.SetAnnotations(map[string]string{"model-serving.mplatform.io/model": modelName})
 	if !published {
@@ -381,7 +381,7 @@ func TestPublishServiceRefusesBeforeChangingAnything(t *testing.T) {
 	const path = "/clusters/test/services/default/qwen/publish"
 	t.Run("without a gateway", func(t *testing.T) {
 		setupCallerDB(t)
-		cs, _ := quotaClientSet(t, interceptor.Funcs{}, append(servedModel("qwen", "qwen", false), crdObject(lwsCRD))...)
+		cs, _ := quotaClientSet(t, interceptor.Funcs{}, append(serviceWorkload("qwen", "qwen", false), crdObject(lwsCRD))...)
 
 		code, body := callRoute(t, cs, http.MethodPut, publishRoute, path, `{"published":true}`, (*Handler).PublishService)
 
@@ -389,7 +389,7 @@ func TestPublishServiceRefusesBeforeChangingAnything(t *testing.T) {
 		assert.Empty(t, historyResults(t))
 	})
 	t.Run("a model another service publishes", func(t *testing.T) {
-		objects := append(servedModel("qwen", "qwen-7b", false), servedModel("qwen-old", "qwen-7b", true)...)
+		objects := append(serviceWorkload("qwen", "qwen-7b", false), serviceWorkload("qwen-old", "qwen-7b", true)...)
 		cs, _ := setupGateway(t, testQuotaKey, interceptor.Funcs{}, append(objects, crdObject(lwsCRD))...)
 
 		code, body := callRoute(t, cs, http.MethodPut, publishRoute, path, `{"published":true}`, (*Handler).PublishService)
@@ -401,7 +401,7 @@ func TestPublishServiceRefusesBeforeChangingAnything(t *testing.T) {
 }
 
 func TestPublishServiceTakesTheRouteDownWhenTheSyncFails(t *testing.T) {
-	cs, _ := setupGateway(t, testQuotaKey, failingPlugins(), append(servedModel("qwen", "qwen", false), crdObject(lwsCRD))...)
+	cs, _ := setupGateway(t, testQuotaKey, failingPlugins(), append(serviceWorkload("qwen", "qwen", false), crdObject(lwsCRD))...)
 
 	code, body := callRoute(t, cs, http.MethodPut, publishRoute, "/clusters/test/services/default/qwen/publish", `{"published":true}`, (*Handler).PublishService)
 
@@ -411,8 +411,21 @@ func TestPublishServiceTakesTheRouteDownWhenTheSyncFails(t *testing.T) {
 	assert.Equal(t, []bool{false}, historyResults(t))
 }
 
+func TestPublishServiceRefusesATakenRouteName(t *testing.T) {
+	foreign := &networkingv1.Ingress{ObjectMeta: metav1.ObjectMeta{
+		Namespace: "default", Name: "qwen-gateway", Labels: map[string]string{serviceLabel: "someone-else"},
+	}}
+	cs, _ := setupGateway(t, testQuotaKey, interceptor.Funcs{}, append(serviceWorkload("qwen", "qwen", false), crdObject(lwsCRD), foreign)...)
+
+	code, body := callRoute(t, cs, http.MethodPut, publishRoute, "/clusters/test/services/default/qwen/publish", `{"published":true}`, (*Handler).PublishService)
+
+	assertResponse(t, http.StatusConflict, `{"error":"an Ingress with the gateway route's name already exists"}`, code, body)
+	assert.NotContains(t, qwenWorkload(t, cs).GetAnnotations(), "model-serving.mplatform.io/published")
+	assert.Equal(t, []bool{false}, historyResults(t))
+}
+
 func TestUnpublishServiceIsSavedWhenTheSyncFails(t *testing.T) {
-	cs, _ := setupGateway(t, testQuotaKey, failingPlugins(), append(servedModel("qwen", "qwen", true), crdObject(lwsCRD))...)
+	cs, _ := setupGateway(t, testQuotaKey, failingPlugins(), append(serviceWorkload("qwen", "qwen", true), crdObject(lwsCRD))...)
 
 	code, body := callRoute(t, cs, http.MethodPut, publishRoute, "/clusters/test/services/default/qwen/publish", `{"published":false}`, (*Handler).PublishService)
 
@@ -424,7 +437,7 @@ func TestUnpublishServiceIsSavedWhenTheSyncFails(t *testing.T) {
 }
 
 func TestDeletePublishedServiceIsDeletedWhenTheSyncFails(t *testing.T) {
-	cs, _ := setupGateway(t, testQuotaKey, failingPlugins(), append(servedModel("qwen", "qwen", true), crdObject(lwsCRD))...)
+	cs, _ := setupGateway(t, testQuotaKey, failingPlugins(), append(serviceWorkload("qwen", "qwen", true), crdObject(lwsCRD))...)
 
 	code, body := callRoute(t, cs, http.MethodDelete, serviceRoute, "/clusters/test/services/default/qwen", "", (*Handler).DeleteService)
 

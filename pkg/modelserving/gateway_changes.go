@@ -4,10 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/http"
 	"strings"
 
-	"github.com/gin-gonic/gin"
 	"github.com/qzytwway/mplatform/pkg/cluster"
 	"github.com/qzytwway/mplatform/pkg/model"
 	"gorm.io/gorm"
@@ -54,35 +52,6 @@ func (e *gatewayError) Error() string { return e.message }
 
 func invalid(format string, args ...any) error {
 	return &gatewayError{invalidRequest, fmt.Sprintf(format, args...)}
-}
-
-// gatewayStatus is the response status of a gateway method's error. The kind
-// of a gatewayError wins: it does not unwrap, so a sync that failed on a taken
-// Ingress name stays a failed sync.
-func gatewayStatus(err error) int {
-	var failure *gatewayError
-	if errors.As(err, &failure) {
-		switch failure.kind {
-		case invalidRequest:
-			return http.StatusBadRequest
-		case conflicting:
-			return http.StatusConflict
-		case quotaAdminFailed:
-			return http.StatusBadGateway
-		}
-		return http.StatusInternalServerError
-	}
-	switch {
-	case errors.Is(err, errQuotaUnavailable):
-		return http.StatusBadRequest
-	case errors.Is(err, errIngressNameTaken):
-		return http.StatusConflict
-	}
-	return http.StatusInternalServerError
-}
-
-func writeGatewayError(c *gin.Context, err error) {
-	c.JSON(gatewayStatus(err), gin.H{"error": err.Error()})
 }
 
 // sync applies what was saved to the cluster's gateway, when the platform

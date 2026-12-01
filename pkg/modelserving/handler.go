@@ -1,8 +1,10 @@
 package modelserving
 
 import (
+	"errors"
 	"github.com/gin-gonic/gin"
 	"github.com/qzytwway/mplatform/pkg/cluster"
+	"net/http"
 )
 
 // clusterProvider is what the handlers use of the cluster manager; tests
@@ -70,4 +72,36 @@ func (h *Handler) RegisterAdminRoutes(group *gin.RouterGroup) {
 	g.POST("/clusters/:cluster/callers/:id/quota", h.AdjustCallerQuota)
 	g.GET("/clusters/:cluster/usage", h.GetUsage)
 	g.GET("/clusters/:cluster/usage/series", h.GetUsageSeries)
+}
+
+// gatewayStatus is the response status of a clusterGateway method's error.
+// The kind of a gatewayError wins: it does not unwrap, so a change that was
+// saved but not synced answers 500 whatever the sync failed on. Publishing
+// syncs as part of the change, so there a taken Ingress name answers 409,
+// also when it is the name of the quota administration route.
+func gatewayStatus(err error) int {
+	var failure *gatewayError
+	if errors.As(err, &failure) {
+		switch failure.kind {
+		case invalidRequest:
+			return http.StatusBadRequest
+		case conflicting:
+			return http.StatusConflict
+		case quotaAdminFailed:
+			return http.StatusBadGateway
+		case notSynced:
+			return http.StatusInternalServerError
+		}
+	}
+	switch {
+	case errors.Is(err, errQuotaUnavailable):
+		return http.StatusBadRequest
+	case errors.Is(err, errIngressNameTaken):
+		return http.StatusConflict
+	}
+	return http.StatusInternalServerError
+}
+
+func writeGatewayError(c *gin.Context, err error) {
+	c.JSON(gatewayStatus(err), gin.H{"error": err.Error()})
 }
