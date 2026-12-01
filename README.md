@@ -42,7 +42,7 @@ MPlatform 是一个轻量的 Kubernetes 管理平台，后端用 Go，前端用 
   - **多机**：基于 LeaderWorkerSet，一个副本跨多台机器，自动设置张量并行 / 流水线并行参数。
   - **PD 分离**：基于 DisaggregatedSet，Prefill 和 Decode 分别设置副本数、节点数、GPU、镜像、资源、参数、环境变量和调度；单个 P 或 D 也可以跨多台机器。KV 传输方式由平台按引擎和集群网络选定（SGLang：有 RDMA 用 Mooncake，否则 Mooncake over TCP；vLLM：NIXL），固定由 llm-d 路由（见下一条）。
 - **llm-d 路由**：单机和多机服务创建时可以把“请求路由”选为 llm-d，PD 分离固定使用它。平台会为服务创建 InferencePool 和 llm-d 路由器（调度器加 Envoy，即 llm-d v1.0.0 的独立模式），按提示词前缀的缓存命中和负载挑选副本。PD 分离时由它同时挑选 Prefill 和 Decode，Decode Pod 旁会加上 llm-d 的路由代理，vLLM 和 SGLang 都支持；编辑 PD 服务触发滚动更新时，它只把请求发给同一个版本的 Prefill 和 Decode。llm-d 路由器固定 1 个副本，重启期间请求会短暂失败。集群需要先安装 llm-d；PD 分离还要求 Kubernetes 1.29 及以上，且 RDMA 不能用主机网络模式，见[llm-d 路由的准备](#llm-d-路由的准备)。这项功能只在 kind 上用不做推理的假引擎验证过，还没有在真实 GPU 集群上验证，设计取舍见 [ADR 0001](docs/adr/0001-llm-d-routing.md) 和 [ADR 0002](docs/adr/0002-llm-d-only-pd-and-gateway-pools.md)。
-- **网络**：不需要设置。集群里每个 GPU 节点都提供 RDMA 设备（设备插件报出的 `rdma/` 开头的资源）时，多机和 PD 服务的 Pod 会自动分到一个 RDMA 设备，PD 的 KV 传输也随之走 RDMA；否则走普通网络，能跑但更慢。创建时和服务详情页会显示用的是哪一种。编辑已有服务不会改变它创建时用的网络。平台只确认 Pod 拿到了 RDMA 设备，不检查流量是否真的走了它；RDMA 资源不以 `rdma/` 开头、或需要给 Pod 额外挂 Multus 网络的集群，目前不会被自动识别。
+- **网络**：不需要设置。集群里每个 GPU 节点都提供 RDMA 设备（设备插件报出的 `rdma/` 开头的资源）时，多机和 PD 服务的 Pod 会自动分到一个 RDMA 设备，PD 的 KV 传输也随之走 RDMA；否则走普通网络，能跑但更慢。创建时和服务详情页会显示用的是哪一种。编辑已有服务不会改变它创建时用的网络。平台只确认 Pod 拿到了 RDMA 设备，不检查流量是否真的走了它；RDMA 资源不以 `rdma/` 开头、或需要给 Pod 额外挂 Multus 网络的集群，目前不会被自动识别。设计取舍见 [ADR 0003](docs/adr/0003-automatic-rdma.md)。
 - **调度**：节点标签、容忍、优先级类，PD 的 P / D 可以分别设置。
 - **运维**：创建后可在界面修改配置并滚动更新；按副本或按 P / D 分别伸缩；推理引擎卡死时由存活探针自动重启。
 - **GPU**：整卡由 GPU Operator 提供，vGPU（按显存 / 算力切分）由 HAMi 提供，可查看各节点的 GPU 分配情况。
