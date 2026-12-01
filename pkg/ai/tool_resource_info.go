@@ -173,8 +173,3 @@ func getRequiredString(args map[string]interface{}, key string) (string, error) 
 	}
 	return value, nil
 }
-
-// MutationTools is the set of tools that need the user's confirmation before they run.
-var MutationTools = map[string]bool{
-	"exec_in_pod": true,
-}

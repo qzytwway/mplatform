@@ -2,7 +2,6 @@ package ai
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strings"
 
@@ -30,86 +29,67 @@ func permissionNamespace(resource resourceInfo, namespace string) string {
 	return namespace
 }
 
-// errNoPermissionRule is what a tool without a case in requiredToolPermissions
-// is refused with.
-var errNoPermissionRule = errors.New("tool has no permission rule")
+// tool is everything the AI Assistant knows about one Tool: what the model is
+// told about it, who may call it, and what calling it does. A new Tool is one
+// of these in registeredTools and nothing else.
+type tool struct {
+	agentToolDefinition
 
-// requiredToolPermissions returns what a user must be allowed to do to call
-// a tool. Every tool has a case here, also when it needs no permission: a
-// tool without one fails with errNoPermissionRule, so a rule forgotten on a
-// new tool refuses the tool instead of opening it to everyone.
-func requiredToolPermissions(ctx context.Context, cs *cluster.ClientSet, toolName string, args map[string]interface{}) ([]toolPermission, error) {
-	switch toolName {
-	case "get_resource", "describe_resource":
-		kind, err := getRequiredString(args, "kind")
-		if err != nil {
-			return nil, err
-		}
-		namespace, _ := args["namespace"].(string)
-		resource := resolveResourceInfo(ctx, cs, kind)
-		return []toolPermission{{
-			Resource:  common.HistoryResourceType(resource.Resource, resource.Group),
-			Verb:      string(common.VerbGet),
-			Namespace: permissionNamespace(resource, namespace),
-		}}, nil
-	case "list_resources":
-		kind, err := getRequiredString(args, "kind")
-		if err != nil {
-			return nil, err
-		}
-		namespace, _ := args["namespace"].(string)
-		resource := resolveResourceInfo(ctx, cs, kind)
-		return []toolPermission{{
-			Resource:  common.HistoryResourceType(resource.Resource, resource.Group),
-			Verb:      string(common.VerbGet),
-			Namespace: permissionNamespace(resource, namespace),
-		}}, nil
-	case "get_pod_logs":
-		if _, err := getRequiredString(args, "name"); err != nil {
-			return nil, err
-		}
-		namespace, err := getRequiredString(args, "namespace")
-		if err != nil {
-			return nil, err
-		}
-		return []toolPermission{{
-			Resource:  string(common.Pods),
-			Verb:      string(common.VerbLog),
-			Namespace: namespace,
-		}}, nil
-	case "exec_in_pod":
-		options, err := parseExecInPodOptions(args)
-		if err != nil {
-			return nil, err
-		}
-		return []toolPermission{{
-			Resource:  string(common.Pods),
-			Verb:      string(common.VerbExec),
-			Namespace: options.Namespace,
-		}}, nil
-	case "get_cluster_overview":
-		return []toolPermission{
-			{Resource: string(common.Nodes), Verb: string(common.VerbGet), Namespace: ""},
-			{Resource: string(common.Pods), Verb: string(common.VerbGet), Namespace: common.AllNamespaces},
-			{Resource: string(common.Namespaces), Verb: string(common.VerbGet), Namespace: ""},
-			{Resource: string(common.Services), Verb: string(common.VerbGet), Namespace: common.AllNamespaces},
+	// asksUser marks a Tool the user answers instead of the cluster. The
+	// conversation handles it, so it has no prepare.
+	asksUser bool
+	// adminOnly applies RequireAdmin's rule, for what only admins see in the
+	// console. Such a Tool may need no permission beyond that.
+	adminOnly bool
+	// needsApproval makes the conversation wait for the user before the call.
+	needsApproval bool
+	// offered says whether a cluster's conversations get the Tool; nil
+	// offers it everywhere.
+	offered func(cs *cluster.ClientSet) bool
+	// prepare reads a call's arguments once, into what the user must be
+	// allowed to do and the run that uses the same arguments.
+	prepare func(ctx context.Context, cs *cluster.ClientSet, args map[string]interface{}) (toolCall, error)
+}
+
+type toolCall struct {
+	permissions []toolPermission
+	run         func(ctx context.Context, user pkgmodel.User) (string, bool)
+}
+
+// withPermissions prepares a Tool whose permissions do not depend on its
+// arguments.
+func withPermissions(permissions []toolPermission, execute func(ctx context.Context, cs *cluster.ClientSet, args map[string]interface{}) (string, bool)) func(context.Context, *cluster.ClientSet, map[string]interface{}) (toolCall, error) {
+	return func(_ context.Context, cs *cluster.ClientSet, args map[string]interface{}) (toolCall, error) {
+		return toolCall{
+			permissions: permissions,
+			run: func(ctx context.Context, _ pkgmodel.User) (string, bool) {
+				return execute(ctx, cs, args)
+			},
 		}, nil
-	case "query_prometheus":
-		// Prometheus queries can read metrics from any namespace, so require
-		// the same permission as the HTTP query endpoint (pkg/metrics/query.go).
-		return []toolPermission{{
-			Resource:  "prometheus",
-			Verb:      string(common.VerbGet),
-			Namespace: common.AllNamespaces,
-		}}, nil
-	default:
-		// An admin-only tool needs nothing more than the admin check
-		// AuthorizeTool makes from the same list.
-		if adminOnlyTools[toolName] {
-			return nil, nil
-		}
-		return nil, errNoPermissionRule
 	}
+}
+
+var registeredTools = allTools()
+
+func findTool(name string) (tool, bool) {
+	for _, t := range registeredTools {
+		if t.Name == name {
+			return t, true
+		}
+	}
+	return tool{}, false
+}
+
+// toolDefinitions returns what the model is told about the Tools a cluster's
+// conversations get.
+func toolDefinitions(cs *cluster.ClientSet) []agentToolDefinition {
+	var definitions []agentToolDefinition
+	for _, t := range registeredTools {
+		if t.offered == nil || t.offered(cs) {
+			definitions = append(definitions, t.agentToolDefinition)
+		}
+	}
+	return definitions
 }
 
 func currentUserFromGin(c *gin.Context) (pkgmodel.User, bool) {
@@ -121,29 +101,26 @@ func currentUserFromGin(c *gin.Context) (pkgmodel.User, bool) {
 	return user, ok
 }
 
-func AuthorizeTool(c *gin.Context, cs *cluster.ClientSet, toolName string, args map[string]interface{}) (string, bool) {
-	if c == nil {
-		return "Error: authorization context is required", true
+// prepareAuthorized reads a call's arguments and returns the call when the
+// user may make it, or the result that refuses it.
+func prepareAuthorized(ctx context.Context, user pkgmodel.User, cs *cluster.ClientSet, t tool, args map[string]interface{}) (toolCall, string, bool) {
+	if t.adminOnly && !rbac.UserHasRole(user, pkgmodel.DefaultAdminRole.Name) {
+		return toolCall{}, "Forbidden: inference services are admin-only, and user " + user.Key() + " is not an admin", true
 	}
-	if cs == nil {
-		return "Error: cluster client is required", true
+	if t.prepare == nil {
+		return toolCall{}, unknownTool(t.Name), true
 	}
-	user, ok := currentUserFromGin(c)
-	if !ok {
-		return "Error: authenticated user not found in context", true
+	call, err := t.prepare(ctx, cs, args)
+	if err != nil {
+		return toolCall{}, "Error: " + err.Error(), true
 	}
-	if result, isError := authorizeAdminOnlyTool(user, toolName); isError {
-		return result, true
-	}
-
-	permissions, err := requiredToolPermissions(c.Request.Context(), cs, toolName, args)
-	if errors.Is(err, errNoPermissionRule) {
-		return unknownTool(toolName), true
-	} else if err != nil {
-		return "Error: " + err.Error(), true
+	// A Tool that asks for no permission is open to everyone, so only an
+	// admin-only one may: a permission forgotten on a new Tool refuses it.
+	if call.run == nil || (len(call.permissions) == 0 && !t.adminOnly) {
+		return toolCall{}, unknownTool(t.Name), true
 	}
 
-	for _, permission := range permissions {
+	for _, permission := range call.permissions {
 		// Same rule as the HTTP handlers: an all-namespaces request needs a
 		// grant with no namespace exclusions.
 		if permission.Namespace == common.AllNamespaces {
@@ -153,45 +130,49 @@ func AuthorizeTool(c *gin.Context, cs *cluster.ClientSet, toolName string, args 
 		} else if rbac.CanAccess(user, permission.Resource, permission.Verb, cs.Name, permission.Namespace) {
 			continue
 		}
-		return "Forbidden: " + rbac.NoAccess(user.Key(), permission.Verb, permission.Resource, permission.Namespace, cs.Name), true
+		return toolCall{}, "Forbidden: " + rbac.NoAccess(user.Key(), permission.Verb, permission.Resource, permission.Namespace, cs.Name), true
 	}
-	return "", false
+	return call, "", false
+}
+
+// authorizedCall is prepareAuthorized for the user and Tool of a request.
+func authorizedCall(ctx context.Context, c *gin.Context, cs *cluster.ClientSet, toolName string, args map[string]interface{}) (toolCall, pkgmodel.User, string, bool) {
+	if c == nil {
+		return toolCall{}, pkgmodel.User{}, "Error: authorization context is required", true
+	}
+	if cs == nil {
+		return toolCall{}, pkgmodel.User{}, "Error: cluster client is required", true
+	}
+	user, ok := currentUserFromGin(c)
+	if !ok {
+		return toolCall{}, pkgmodel.User{}, "Error: authenticated user not found in context", true
+	}
+	t, ok := findTool(toolName)
+	if !ok {
+		return toolCall{}, user, unknownTool(toolName), true
+	}
+	call, result, isError := prepareAuthorized(ctx, user, cs, t, args)
+	return call, user, result, isError
+}
+
+// AuthorizeTool reports whether the user of a request may make a call,
+// without making it.
+func AuthorizeTool(c *gin.Context, cs *cluster.ClientSet, toolName string, args map[string]interface{}) (string, bool) {
+	ctx := context.Background()
+	if c != nil && c.Request != nil {
+		ctx = c.Request.Context()
+	}
+	_, _, result, isError := authorizedCall(ctx, c, cs, toolName, args)
+	return result, isError
 }
 
 // ExecuteTool runs a tool and returns the result as a string.
 func ExecuteTool(ctx context.Context, c *gin.Context, cs *cluster.ClientSet, toolName string, args map[string]interface{}) (string, bool) {
-	if result, isError := AuthorizeTool(c, cs, toolName, args); isError {
+	call, user, result, isError := authorizedCall(ctx, c, cs, toolName, args)
+	if isError {
 		return result, true
 	}
-
-	user, _ := currentUserFromGin(c)
-
-	switch toolName {
-	case "get_resource":
-		return executeGetResource(ctx, cs, args)
-	case "describe_resource":
-		return executeDescribeResource(ctx, cs, args)
-	case "list_resources":
-		return executeListResources(ctx, cs, args)
-	case "get_pod_logs":
-		return executeGetPodLogs(ctx, cs, args)
-	case "exec_in_pod":
-		return executeExecInPod(ctx, cs, user, args)
-	case "get_cluster_overview":
-		return executeGetClusterOverview(ctx, cs)
-	case listInferenceServicesTool:
-		return executeListInferenceServices(ctx, cs)
-	case describeInferenceServiceTool:
-		return executeDescribeInferenceService(ctx, cs, args)
-	case inferenceServiceGPUsTool:
-		return executeInferenceServiceGPUs(ctx, cs, args)
-	case inferenceServiceMetricsTool:
-		return executeInferenceServiceMetrics(ctx, cs, args)
-	case "query_prometheus":
-		return executeQueryPrometheus(ctx, cs, args)
-	default:
-		return unknownTool(toolName), true
-	}
+	return call.run(ctx, user)
 }
 
 func unknownTool(toolName string) string {

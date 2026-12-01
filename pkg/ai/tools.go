@@ -4,7 +4,6 @@ import (
 	anthropic "github.com/anthropics/anthropic-sdk-go"
 	"github.com/openai/openai-go"
 	"github.com/openai/openai-go/shared"
-	"github.com/qzytwway/mplatform/pkg/cluster"
 )
 
 type agentToolDefinition struct {
@@ -14,9 +13,12 @@ type agentToolDefinition struct {
 	Required    []string
 }
 
-func toolDefinitions(cs *cluster.ClientSet) []agentToolDefinition {
-	tools := []agentToolDefinition{
-		{
+// allTools lists every Tool, in the order the model is told about them. The
+// system prompt in agent.go and the chat UI (ai-chat-utils.ts) name some of
+// them, so a renamed Tool changes there too.
+func allTools() []tool {
+	tools := []tool{
+		{agentToolDefinition: agentToolDefinition{
 			Name:        requestChoiceTool,
 			Description: "Pause the conversation and ask the user to pick one option by clicking. Use this instead of a free-form follow-up question when the next step is a short list of known choices. Do not use this to confirm a Pod command; exec_in_pod already asks the user for confirmation.",
 			Properties: map[string]any{
@@ -35,8 +37,8 @@ func toolDefinitions(cs *cluster.ClientSet) []agentToolDefinition {
 				"options": interactionOptionsSchema("The clickable options."),
 			},
 			Required: []string{"name", "title", "options"},
-		},
-		{
+		}, asksUser: true},
+		{agentToolDefinition: agentToolDefinition{
 			Name:        requestFormTool,
 			Description: "Pause the conversation and ask the user to fill a small structured form. Use this when a few predictable inputs are needed to narrow a diagnosis or tailor advice. Do not use this to confirm a Pod command; exec_in_pod already asks the user for confirmation.",
 			Properties: map[string]any{
@@ -94,8 +96,8 @@ func toolDefinitions(cs *cluster.ClientSet) []agentToolDefinition {
 				},
 			},
 			Required: []string{"title", "fields"},
-		},
-		{
+		}, asksUser: true},
+		{agentToolDefinition: agentToolDefinition{
 			Name:        "get_resource",
 			Description: "Get one Kubernetes resource as YAML. Pass kind, name, and namespace as separate fields; never put namespace in name.",
 			Properties: map[string]any{
@@ -113,8 +115,8 @@ func toolDefinitions(cs *cluster.ClientSet) []agentToolDefinition {
 				},
 			},
 			Required: []string{"kind", "name"},
-		},
-		{
+		}, prepare: prepareResourceTool(executeGetResource)},
+		{agentToolDefinition: agentToolDefinition{
 			Name:        "list_resources",
 			Description: "List Kubernetes resources and return a compact diagnostic summary. Use get_resource when the full YAML of one resource is needed.",
 			Properties: map[string]any{
@@ -132,8 +134,8 @@ func toolDefinitions(cs *cluster.ClientSet) []agentToolDefinition {
 				},
 			},
 			Required: []string{"kind"},
-		},
-		{
+		}, prepare: prepareResourceTool(executeListResources)},
+		{agentToolDefinition: agentToolDefinition{
 			Name:        "describe_resource",
 			Description: "Describe one Kubernetes resource, including related events when supported. Pass kind, name, and namespace as separate fields; never put namespace in name.",
 			Properties: map[string]any{
@@ -151,8 +153,8 @@ func toolDefinitions(cs *cluster.ClientSet) []agentToolDefinition {
 				},
 			},
 			Required: []string{"kind", "name"},
-		},
-		{
+		}, prepare: prepareResourceTool(executeDescribeResource)},
+		{agentToolDefinition: agentToolDefinition{
 			Name:        "get_pod_logs",
 			Description: "Get recent logs from one Pod. The pod name and namespace are separate required fields.",
 			Properties: map[string]any{
@@ -178,8 +180,8 @@ func toolDefinitions(cs *cluster.ClientSet) []agentToolDefinition {
 				},
 			},
 			Required: []string{"name", "namespace"},
-		},
-		{
+		}, prepare: prepareGetPodLogs},
+		{agentToolDefinition: agentToolDefinition{
 			Name:        "exec_in_pod",
 			Description: "Run one non-interactive command in a Pod container and return stdout and stderr. Pass the executable and arguments as an array. Shell syntax is not interpreted unless the command explicitly invokes a shell. The command has no stdin or TTY and requires user confirmation.",
 			Properties: map[string]any{
@@ -206,39 +208,15 @@ func toolDefinitions(cs *cluster.ClientSet) []agentToolDefinition {
 				},
 			},
 			Required: []string{"name", "namespace", "command", "timeout_seconds"},
-		},
-		{
+		}, needsApproval: true, prepare: prepareExecInPod},
+		{agentToolDefinition: agentToolDefinition{
 			Name:        "get_cluster_overview",
 			Description: "Get a compact overview of cluster nodes, pods, namespaces, and services. Use this as the first step for a broad cluster health check.",
 			Properties:  map[string]any{},
-		},
+		}, prepare: prepareGetClusterOverview},
 	}
-
-	// Only add Prometheus tool if Prometheus client is available
-	if cs != nil && cs.PromClient != nil {
-		tools = append(tools, agentToolDefinition{
-			Name:        "query_prometheus",
-			Description: "Execute a PromQL query against Prometheus to retrieve metrics data. Use this to get monitoring information like CPU usage, memory usage, network traffic, custom application metrics, etc. Returns time series data or instant values. Note: Requires cluster-wide read access as metrics can span multiple namespaces.",
-			Properties: map[string]any{
-				"query": map[string]any{
-					"type":        "string",
-					"description": "The PromQL query expression. Examples: 'up', 'rate(container_cpu_usage_seconds_total[5m])', 'node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes * 100'",
-				},
-				"query_type": map[string]any{
-					"type":        "string",
-					"description": "Type of query: 'instant' for current values or 'range' for time series data over a period. Defaults to 'instant'.",
-					"enum":        []string{"instant", "range"},
-				},
-				"duration": map[string]any{
-					"type":        "string",
-					"description": "Positive Prometheus duration for range queries, such as '30m', '6h', '24h', or '7d'. Defaults to '1h'.",
-				},
-			},
-			Required: []string{"query"},
-		})
-	}
-
-	tools = append(tools, inferenceServiceToolDefinitions()...)
+	tools = append(tools, prometheusTool())
+	tools = append(tools, inferenceServiceTools()...)
 	return tools
 }
 

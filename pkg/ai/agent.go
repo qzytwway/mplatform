@@ -298,6 +298,7 @@ func (a *Agent) ContinuePending(
 	}
 
 	toolCall := session.ToolCalls[session.NextToolIndex]
+	pendingTool, _ := findTool(toolCall.Name)
 	var result ToolResult
 	executeMutation := false
 	switch {
@@ -308,7 +309,7 @@ func (a *Agent) ContinuePending(
 			Content:    "User denied the requested action",
 			IsError:    true,
 		}
-	case InteractionTools[toolCall.Name]:
+	case pendingTool.asksUser:
 		if action != continuationSubmit {
 			return fmt.Errorf("pending input requires submitted values")
 		}
@@ -321,7 +322,7 @@ func (a *Agent) ContinuePending(
 			return err
 		}
 		result = ToolResult{ToolCallID: toolCall.ID, ToolName: toolCall.Name, Content: content}
-	case MutationTools[toolCall.Name]:
+	case pendingTool.needsApproval:
 		if action != continuationConfirm {
 			return fmt.Errorf("pending action requires confirmation")
 		}
@@ -436,7 +437,8 @@ func (a *Agent) processToolBatch(
 			continue
 		}
 
-		if InteractionTools[toolCall.Name] {
+		calledTool, _ := findTool(toolCall.Name)
+		if calledTool.asksUser {
 			request, err := parseInteractionRequest(toolCall.Name, toolCall.Arguments)
 			if err != nil {
 				result := ToolResult{
@@ -464,7 +466,7 @@ func (a *Agent) processToolBatch(
 			return session.Messages, true
 		}
 
-		if MutationTools[toolCall.Name] {
+		if calledTool.needsApproval {
 			content, isError := AuthorizeTool(c, a.cs, toolCall.Name, toolCall.Arguments)
 			if isError {
 				result := ToolResult{

@@ -90,3 +90,7 @@ _Avoid_: Component, platform component
 **AI Assistant**:
 The console's built-in chat agent that diagnoses problems from cluster state and tells the user exactly where in the console to change what, never beyond what that user may see. It never changes anything itself; the only thing it runs is a command in a Pod, each one approved by the user first. Its language model is chosen by an administrator: an external provider or one of the platform's own published Inference Services.
 _Avoid_: AI chat, copilot, agent
+
+**Tool**:
+One thing the AI Assistant can do for the user: read something from a cluster, run a command in a Pod, or put a question to the user. A Tool that reads or runs needs the permission the same action needs in the console; some are for administrators only, and some wait for the user's approval.
+_Avoid_: Function, skill, plugin

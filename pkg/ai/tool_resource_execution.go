@@ -37,18 +37,42 @@ func objectToYAML(obj *unstructured.Unstructured) string {
 	return string(yamlBytes)
 }
 
-func executeGetResource(ctx context.Context, cs *cluster.ClientSet, args map[string]interface{}) (string, bool) {
-	kind, err := getRequiredString(args, "kind")
-	if err != nil {
-		return "Error: " + err.Error(), true
+// resourceToolTarget is what the Tools that read resources of any kind are
+// called on: the kind as the cluster knows it, and the namespace asked for.
+type resourceToolTarget struct {
+	resource  resourceInfo
+	namespace string
+}
+
+// prepareResourceTool prepares a Tool that reads resources of a kind. The
+// kind is looked up in the cluster once, for the permission and for the read.
+func prepareResourceTool(execute func(ctx context.Context, cs *cluster.ClientSet, target resourceToolTarget, args map[string]interface{}) (string, bool)) func(context.Context, *cluster.ClientSet, map[string]interface{}) (toolCall, error) {
+	return func(ctx context.Context, cs *cluster.ClientSet, args map[string]interface{}) (toolCall, error) {
+		kind, err := getRequiredString(args, "kind")
+		if err != nil {
+			return toolCall{}, err
+		}
+		namespace, _ := args["namespace"].(string)
+		target := resourceToolTarget{resource: resolveResourceInfo(ctx, cs, kind), namespace: strings.TrimSpace(namespace)}
+		return toolCall{
+			permissions: []toolPermission{{
+				Resource:  common.HistoryResourceType(target.resource.Resource, target.resource.Group),
+				Verb:      string(common.VerbGet),
+				Namespace: permissionNamespace(target.resource, target.namespace),
+			}},
+			run: func(ctx context.Context, _ pkgmodel.User) (string, bool) {
+				return execute(ctx, cs, target, args)
+			},
+		}, nil
 	}
+}
+
+func executeGetResource(ctx context.Context, cs *cluster.ClientSet, target resourceToolTarget, args map[string]interface{}) (string, bool) {
 	name, err := getRequiredString(args, "name")
 	if err != nil {
 		return "Error: " + err.Error(), true
 	}
-	namespace, _ := args["namespace"].(string)
-
-	resource := resolveResourceInfo(ctx, cs, kind)
+	resource, namespace := target.resource, target.namespace
 	obj := buildObjectForResource(resource)
 	key := k8stypes.NamespacedName{
 		Name:      name,
@@ -75,17 +99,12 @@ func executeGetResource(ctx context.Context, cs *cluster.ClientSet, args map[str
 	return string(yamlBytes), false
 }
 
-func executeDescribeResource(ctx context.Context, cs *cluster.ClientSet, args map[string]interface{}) (string, bool) {
-	kind, err := getRequiredString(args, "kind")
-	if err != nil {
-		return "Error: " + err.Error(), true
-	}
+func executeDescribeResource(_ context.Context, cs *cluster.ClientSet, target resourceToolTarget, args map[string]interface{}) (string, bool) {
 	name, err := getRequiredString(args, "name")
 	if err != nil {
 		return "Error: " + err.Error(), true
 	}
-	namespace, _ := args["namespace"].(string)
-	resource := resolveResourceInfo(ctx, cs, kind)
+	resource, namespace := target.resource, target.namespace
 	describer, ok := describe.DescriberFor(resource.GVK().GroupKind(), cs.K8sClient.Configuration)
 	if !ok {
 		return fmt.Sprintf("Error: no describer found for %s", resource.Kind), true
@@ -125,16 +144,11 @@ func redactObjectMapValues(object map[string]interface{}, key string) {
 	object[key] = valueMap
 }
 
-func executeListResources(ctx context.Context, cs *cluster.ClientSet, args map[string]interface{}) (string, bool) {
-	kind, err := getRequiredString(args, "kind")
-	if err != nil {
-		return "Error: " + err.Error(), true
-	}
-	namespace, _ := args["namespace"].(string)
+func executeListResources(ctx context.Context, cs *cluster.ClientSet, target resourceToolTarget, args map[string]interface{}) (string, bool) {
 	labelSelector, _ := args["label_selector"].(string)
 
-	resource := resolveResourceInfo(ctx, cs, kind)
-	namespace = normalizeNamespace(resource, namespace)
+	resource := target.resource
+	namespace := normalizeNamespace(resource, target.namespace)
 	list := &unstructured.UnstructuredList{}
 	list.SetGroupVersionKind(resource.ListGVK())
 
@@ -465,9 +479,26 @@ func asInt64(v interface{}) (int64, bool) {
 	}
 }
 
-func executeGetPodLogs(ctx context.Context, cs *cluster.ClientSet, args map[string]interface{}) (string, bool) {
-	name, _ := args["name"].(string)
-	namespace, _ := args["namespace"].(string)
+// prepareGetPodLogs reads the Pod's name and namespace once, for the
+// permission and for the read.
+func prepareGetPodLogs(_ context.Context, cs *cluster.ClientSet, args map[string]interface{}) (toolCall, error) {
+	name, err := getRequiredString(args, "name")
+	if err != nil {
+		return toolCall{}, err
+	}
+	namespace, err := getRequiredString(args, "namespace")
+	if err != nil {
+		return toolCall{}, err
+	}
+	return toolCall{
+		permissions: []toolPermission{{Resource: string(common.Pods), Verb: string(common.VerbLog), Namespace: namespace}},
+		run: func(ctx context.Context, _ pkgmodel.User) (string, bool) {
+			return executeGetPodLogs(ctx, cs, name, namespace, args)
+		},
+	}, nil
+}
+
+func executeGetPodLogs(ctx context.Context, cs *cluster.ClientSet, name, namespace string, args map[string]interface{}) (string, bool) {
 	container, _ := args["container"].(string)
 
 	tailLines := int64(100)
@@ -475,10 +506,6 @@ func executeGetPodLogs(ctx context.Context, cs *cluster.ClientSet, args map[stri
 		tailLines = int64(tl)
 	}
 	previous, _ := args["previous"].(bool)
-
-	if name == "" || namespace == "" {
-		return "Error: name and namespace are required", true
-	}
 
 	logOpts := &corev1.PodLogOptions{
 		TailLines: &tailLines,
@@ -598,12 +625,22 @@ func parseExecInPodOptions(args map[string]interface{}) (execInPodOptions, error
 	}, nil
 }
 
-func executeExecInPod(ctx context.Context, cs *cluster.ClientSet, user pkgmodel.User, args map[string]interface{}) (string, bool) {
+// prepareExecInPod reads the command once, for the permission and for the
+// run.
+func prepareExecInPod(_ context.Context, cs *cluster.ClientSet, args map[string]interface{}) (toolCall, error) {
 	options, err := parseExecInPodOptions(args)
 	if err != nil {
-		return "Error: " + err.Error(), true
+		return toolCall{}, err
 	}
+	return toolCall{
+		permissions: []toolPermission{{Resource: string(common.Pods), Verb: string(common.VerbExec), Namespace: options.Namespace}},
+		run: func(ctx context.Context, user pkgmodel.User) (string, bool) {
+			return executeExecInPod(ctx, cs, user, options)
+		},
+	}, nil
+}
 
+func executeExecInPod(ctx context.Context, cs *cluster.ClientSet, user pkgmodel.User, options execInPodOptions) (string, bool) {
 	execCtx, cancel := context.WithTimeout(ctx, options.Timeout)
 	defer cancel()
 	outputLimit := &execOutputLimit{remaining: maxExecInPodOutputBytes}
@@ -647,6 +684,15 @@ func executeExecInPod(ctx context.Context, cs *cluster.ClientSet, user pkgmodel.
 	}
 	return result.String(), false
 }
+
+var prepareGetClusterOverview = withPermissions([]toolPermission{
+	{Resource: string(common.Nodes), Verb: string(common.VerbGet), Namespace: ""},
+	{Resource: string(common.Pods), Verb: string(common.VerbGet), Namespace: common.AllNamespaces},
+	{Resource: string(common.Namespaces), Verb: string(common.VerbGet), Namespace: ""},
+	{Resource: string(common.Services), Verb: string(common.VerbGet), Namespace: common.AllNamespaces},
+}, func(ctx context.Context, cs *cluster.ClientSet, _ map[string]interface{}) (string, bool) {
+	return executeGetClusterOverview(ctx, cs)
+})
 
 func executeGetClusterOverview(ctx context.Context, cs *cluster.ClientSet) (string, bool) {
 	var sb strings.Builder

@@ -1,12 +1,10 @@
 package ai
 
 import (
-	"context"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"net/http/httptest"
-	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -15,7 +13,6 @@ import (
 	"github.com/qzytwway/mplatform/pkg/common"
 	"github.com/qzytwway/mplatform/pkg/kube"
 	"github.com/qzytwway/mplatform/pkg/model"
-	"github.com/qzytwway/mplatform/pkg/prometheus"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
@@ -57,7 +54,59 @@ func TestPermissionNamespace(t *testing.T) {
 	}
 }
 
-func TestRequiredToolPermissions(t *testing.T) {
+// assertToolNeedsExactly checks what a tool call requires from the outside:
+// a user granted each of the wanted permissions may make the call, a user
+// with none is refused for the first, and a user whose grant for one of them
+// covers the wrong namespaces is refused for that one. The last tells the
+// three kinds of namespace apart: all namespaces need a grant without
+// exclusions, a cluster-scoped resource does not, and a named namespace is
+// not covered by another's.
+func assertToolNeedsExactly(t *testing.T, cs *cluster.ClientSet, toolName string, args map[string]interface{}, want []toolPermission) {
+	t.Helper()
+	role := func(p toolPermission, namespaces ...string) common.Role {
+		return common.Role{Name: p.Resource, Clusters: []string{"*"}, Namespaces: namespaces, Resources: []string{p.Resource}, Verbs: []string{p.Verb}}
+	}
+	named := func(p toolPermission) bool { return p.Namespace != "" && p.Namespace != common.AllNamespaces }
+	var all []common.Role
+	for _, p := range want {
+		if named(p) {
+			all = append(all, role(p, p.Namespace))
+		} else {
+			all = append(all, role(p, "*"))
+		}
+	}
+	authorize := func(roles []common.Role) (string, bool) {
+		return AuthorizeTool(newToolTestContext(roles...), cs, toolName, args)
+	}
+	forbidden := func(result string, isError bool, p toolPermission) bool {
+		return isError && strings.Contains(result, "Forbidden:") && strings.Contains(result, p.Verb+" "+p.Resource)
+	}
+
+	if result, isError := authorize(all); isError {
+		t.Fatalf("AuthorizeTool() refused a user granted %#v: %q", want, result)
+	}
+	if result, isError := authorize([]common.Role{}); !forbidden(result, isError, want[0]) {
+		t.Fatalf("AuthorizeTool() for a user with no role = (%q, %v), want it forbidden for %#v", result, isError, want[0])
+	}
+	for i, p := range want {
+		roles := slices.Clone(all)
+		roles[i] = role(p, "*", "!kube-system")
+		wantRefused := p.Namespace == common.AllNamespaces
+		if named(p) {
+			roles[i] = role(p, "another-namespace")
+			wantRefused = true
+		}
+		result, isError := authorize(roles)
+		if wantRefused && !forbidden(result, isError, p) {
+			t.Fatalf("AuthorizeTool() with %v for %#v = (%q, %v), want it forbidden for that permission", roles[i].Namespaces, p, result, isError)
+		}
+		if !wantRefused && isError {
+			t.Fatalf("AuthorizeTool() with %v for cluster-scoped %#v was refused: %q", roles[i].Namespaces, p, result)
+		}
+	}
+}
+
+func TestToolsNeedTheirPermissions(t *testing.T) {
 	tests := []struct {
 		name     string
 		toolName string
@@ -121,18 +170,12 @@ func TestRequiredToolPermissions(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := requiredToolPermissions(context.Background(), &cluster.ClientSet{}, tc.toolName, tc.args)
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
-			}
-			if !reflect.DeepEqual(got, tc.want) {
-				t.Fatalf("unexpected permissions:\nwant: %#v\ngot:  %#v", tc.want, got)
-			}
+			assertToolNeedsExactly(t, &cluster.ClientSet{}, tc.toolName, tc.args, tc.want)
 		})
 	}
 }
 
-func TestRequiredToolPermissionsQualifiesCustomResources(t *testing.T) {
+func TestToolsNeedQualifiedCustomResourcePermissions(t *testing.T) {
 	cs := newToolAuthorizationTestClientSet(t)
 	tests := []struct {
 		name     string
@@ -147,14 +190,7 @@ func TestRequiredToolPermissionsQualifiesCustomResources(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := requiredToolPermissions(context.Background(), cs, tc.toolName, tc.args)
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
-			}
-			want := []toolPermission{{Resource: "widgets.example.com", Verb: tc.verb, Namespace: "default"}}
-			if !reflect.DeepEqual(got, want) {
-				t.Fatalf("unexpected permissions:\nwant: %#v\ngot:  %#v", want, got)
-			}
+			assertToolNeedsExactly(t, cs, tc.toolName, tc.args, []toolPermission{{Resource: "widgets.example.com", Verb: tc.verb, Namespace: "default"}})
 		})
 	}
 }
@@ -306,31 +342,13 @@ func TestAuthorizeToolAllNamespacesRespectsExclusions(t *testing.T) {
 	}
 }
 
-// A tool nobody wrote a permission rule for must not run for anyone, an admin
-// included: a rule forgotten on a new tool refuses the tool.
-func TestToolWithoutAPermissionRuleIsRefused(t *testing.T) {
+// A tool that is not registered must not run for anyone, an admin included.
+func TestUnregisteredToolIsRefused(t *testing.T) {
 	cs := &cluster.ClientSet{Name: "test"}
 
 	result, isError := AuthorizeTool(newToolTestContext(allPermissionsRole), cs, "made_up_tool", map[string]interface{}{})
 
 	if !isError || result != "Unknown tool: made_up_tool" {
 		t.Fatalf("AuthorizeTool() = (%q, %v), want the tool refused as unknown", result, isError)
-	}
-}
-
-// The tools the model is offered, apart from the ones the user answers
-// instead of the cluster, each have a permission rule.
-func TestOfferedToolsHaveAPermissionRule(t *testing.T) {
-	cs := &cluster.ClientSet{Name: "test", PromClient: &prometheus.Client{}}
-	for _, tool := range toolDefinitions(cs) {
-		if InteractionTools[tool.Name] {
-			continue
-		}
-
-		_, err := requiredToolPermissions(context.Background(), cs, tool.Name, map[string]interface{}{})
-
-		if errors.Is(err, errNoPermissionRule) {
-			t.Errorf("tool %q is offered to the model without a permission rule", tool.Name)
-		}
 	}
 }

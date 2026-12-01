@@ -14,11 +14,6 @@ const (
 	interactionKindForm   = "form"
 )
 
-var InteractionTools = map[string]bool{
-	requestChoiceTool: true,
-	requestFormTool:   true,
-}
-
 var supportedInteractionFieldTypes = map[string]bool{
 	"text":     true,
 	"number":   true,
