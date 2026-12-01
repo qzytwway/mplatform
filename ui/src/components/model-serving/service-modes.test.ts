@@ -13,7 +13,6 @@ const status = (
   installed: true,
   chart: { name: 'lws' },
   inferencePool,
-  inferencePoolManifest: 'https://example.com/v1-manifests.yaml',
 })
 
 describe('routingBlocker', () => {

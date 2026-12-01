@@ -181,6 +181,13 @@ export interface LWSStatus {
   }
 }
 
+export interface LLMDStatus {
+  gatewayAPI: boolean
+  inferencePool: boolean
+  installed: boolean
+  chart: LWSStatus['chart']
+}
+
 export async function expectJSON<T>(response: APIResponse, status: number) {
   const text = await response.text()
   expect(response.status(), text).toBe(status)
@@ -215,6 +222,21 @@ export class ModelServingAPI {
 
   uninstallLWS() {
     return this.request.delete(`${this.clusterPath}/lws`)
+  }
+
+  async llmdStatus() {
+    return expectJSON<LLMDStatus>(
+      await this.request.get(`${this.clusterPath}/llmd`),
+      200
+    )
+  }
+
+  installLLMD() {
+    return this.request.post(`${this.clusterPath}/llmd`)
+  }
+
+  uninstallLLMD() {
+    return this.request.delete(`${this.clusterPath}/llmd`)
   }
 
   /** Returns the id of the model, registering it when it is missing. */
