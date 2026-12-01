@@ -21,7 +21,7 @@ const (
 
 var (
 	lwsRelease = addonRelease{lwsChartName, lwsReleaseName, lwsNamespace}
-	lwsAddon   = addon{release: lwsRelease, title: "LeaderWorkerSet", values: lwsValues, inUse: inferenceServicesInUse}
+	lwsAddon   = addon{release: lwsRelease, title: "LeaderWorkerSet", testedVersion: testedLWSVersion, values: lwsValues, inUse: inferenceServicesInUse}
 )
 
 // The chart versions the platform is verified with; the README lists them
@@ -69,10 +69,6 @@ func lwsValues(*chart.Chart) map[string]any {
 	return map[string]any{"enableDisaggregatedSet": true}
 }
 
-func lwsChartStatus(ctx context.Context, kubeVersion string) (chartStatus, error) {
-	return componentChartStatus(ctx, lwsChartName, lwsReleaseName, lwsNamespace, testedLWSVersion, kubeVersion, lwsValues)
-}
-
 func (h *Handler) GetStatus(c *gin.Context) {
 	cs, err := h.cm.GetClientSet(c.Param("cluster"))
 	if err != nil {
@@ -96,12 +92,7 @@ func (h *Handler) GetStatus(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
-	installed, err := installedComponent(cs, lwsRelease)
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-		return
-	}
-	chart, err := lwsChartStatus(c.Request.Context(), cs.Version)
+	status, err := lwsAddon.status(c.Request.Context(), cs)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
@@ -111,12 +102,12 @@ func (h *Handler) GetStatus(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
-	c.JSON(http.StatusOK, withRelease(gin.H{
-		"lws": lws, "disaggregatedSet": disaggregatedSet, "chart": chart,
+	c.JSON(http.StatusOK, status.with(gin.H{
+		"lws": lws, "disaggregatedSet": disaggregatedSet,
 		"inferencePool": inferencePool,
 		// The RDMA resource services that span nodes get, empty for none.
 		"rdmaResource": rdma,
-	}, installed))
+	}))
 }
 
 func (h *Handler) InstallLWS(c *gin.Context) { h.install(c, lwsAddon) }

@@ -25,14 +25,8 @@ const (
 
 var (
 	hamiRelease = addonRelease{hamiChartName, hamiReleaseName, hamiNamespace}
-	hamiAddon   = addon{release: hamiRelease, title: "HAMi", values: hamiValues, admit: admitHAMi, inUse: vgpuNodesInUse}
+	hamiAddon   = addon{release: hamiRelease, title: "HAMi", testedVersion: testedHAMiVersion, values: hamiValues, admit: admitHAMi, inUse: vgpuNodesInUse}
 )
-
-// hamiChartStatus lists the images in a cluster of kubeVersion, which the
-// chart tags kube-scheduler with.
-func hamiChartStatus(ctx context.Context, kubeVersion string) (chartStatus, error) {
-	return componentChartStatus(ctx, hamiChartName, hamiReleaseName, hamiNamespace, testedHAMiVersion, kubeVersion, hamiValues)
-}
 
 // hamiValues serves the nodes in vGPU mode only and runs on the GPU
 // Operator's driver and container toolkit.

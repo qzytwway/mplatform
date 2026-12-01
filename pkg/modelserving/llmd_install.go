@@ -33,7 +33,7 @@ const (
 
 var (
 	llmdRelease = addonRelease{llmdChartName, llmdReleaseName, llmdNamespace}
-	llmdAddon   = addon{release: llmdRelease, title: "llm-d", values: llmdValues, clusterValues: llmdClusterValues, admit: admitLLMD, inUse: llmdInUse}
+	llmdAddon   = addon{release: llmdRelease, title: "llm-d", testedVersion: testedLLMDVersion, values: llmdValues, clusterValues: llmdClusterValues, admit: admitLLMD, inUse: llmdInUse}
 
 	// llmdSets are the sets of definitions the chart installs, by the API
 	// group of each and the value that installs it.
@@ -178,17 +178,12 @@ func (h *Handler) GetLLMD(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
-	installed, err := installedComponent(cs, llmdRelease)
+	status, err := llmdAddon.status(ctx, cs)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
-	chart, err := componentChartStatus(ctx, llmdChartName, llmdReleaseName, llmdNamespace, testedLLMDVersion, cs.Version, llmdValues)
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-		return
-	}
-	c.JSON(http.StatusOK, withRelease(gin.H{"gatewayAPI": gatewayAPI, "inferencePool": inferencePool, "chart": chart}, installed))
+	c.JSON(http.StatusOK, status.with(gin.H{"gatewayAPI": gatewayAPI, "inferencePool": inferencePool}))
 }
 
 func (h *Handler) InstallLLMD(c *gin.Context) { h.install(c, llmdAddon) }
