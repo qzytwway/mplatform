@@ -148,35 +148,6 @@ func syncQuotas(ctx context.Context, cs *cluster.ClientSet, gateway *model.Model
 	return apply(true)
 }
 
-// limitsAdmin returns the gateway's quota administration for a request that
-// limits a caller, and nil for one that does not. It writes the error
-// response and returns false when the gateway cannot enforce the limits.
-func limitsAdmin(c *gin.Context, cs *cluster.ClientSet, req *callerRequest) (*quotaAdmin, bool) {
-	if req.TokensPerMinute == 0 && !req.QuotaLimited {
-		return nil, true
-	}
-	admin, err := newQuotaAdmin(cs)
-	if errors.Is(err, errQuotaUnavailable) {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-		return nil, false
-	} else if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-		return nil, false
-	}
-	return admin, true
-}
-
-// startQuota gives a caller its first quota before it is saved as
-// quota-limited, so the gateway never sees it limited but without a quota of
-// its own. It writes the error response and returns false on failure.
-func startQuota(c *gin.Context, admin *quotaAdmin, caller string, tokens int64) bool {
-	if err := admin.set(c.Request.Context(), caller, tokens); err != nil {
-		c.JSON(http.StatusBadGateway, gin.H{"error": "nothing was saved, because setting the caller's quota failed: " + err.Error()})
-		return false
-	}
-	return true
-}
-
 func (h *Handler) ListCallerQuotas(c *gin.Context) {
 	cs, err := h.cm.GetClientSet(c.Param("cluster"))
 	if err != nil {
@@ -212,38 +183,9 @@ func (h *Handler) AdjustCallerQuota(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
-	if req.Action != "set" && req.Action != "add" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "action must be set or add"})
-		return
-	}
-	if req.Tokens < 0 || req.Tokens > maxQuotaTokens {
-		c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf("tokens must be between 0 and %d", maxQuotaTokens)})
-		return
-	}
-	if !caller.QuotaLimited {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "the caller is not quota-limited"})
-		return
-	}
-	admin, err := newQuotaAdmin(cs)
-	if errors.Is(err, errQuotaUnavailable) {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-		return
-	} else if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-		return
-	}
-	ctx := c.Request.Context()
-	change := admin.set
-	if req.Action == "add" {
-		change = admin.add
-	}
-	err = change(ctx, caller.Name, req.Tokens)
-	var remaining int64
-	if err == nil {
-		remaining, err = admin.remaining(ctx, caller.Name)
-	}
+	remaining, err := clusterGateway{cs}.adjustQuota(c.Request.Context(), caller, &req)
 	if err != nil {
-		c.JSON(http.StatusBadGateway, gin.H{"error": err.Error()})
+		writeGatewayError(c, err)
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"remaining": remaining})

@@ -13,7 +13,6 @@ import (
 	"github.com/qzytwway/mplatform/pkg/cluster"
 	"github.com/qzytwway/mplatform/pkg/model"
 	"gorm.io/gorm"
-	"k8s.io/apimachinery/pkg/util/validation"
 )
 
 const (
@@ -55,7 +54,7 @@ func parseCallerModels(models []string) (model.SliceString, error) {
 	for _, name := range models {
 		name = strings.TrimSpace(name)
 		if len(name) > maxModelNameLength || !modelNamePattern.MatchString(name) {
-			return nil, fmt.Errorf("models must contain valid model names")
+			return nil, invalid("models must contain valid model names")
 		}
 		if !seen[name] {
 			seen[name] = true
@@ -68,13 +67,13 @@ func parseCallerModels(models []string) (model.SliceString, error) {
 // validateCallerLimits checks the rate limit and initial quota of a request.
 func validateCallerLimits(req *callerRequest) error {
 	if req.TokensPerMinute < 0 || req.TokensPerMinute > maxQuotaTokens {
-		return fmt.Errorf("tokensPerMinute must be between 0 and %d", maxQuotaTokens)
+		return invalid("tokensPerMinute must be between 0 and %d", maxQuotaTokens)
 	}
 	if req.Quota < 0 || req.Quota > maxQuotaTokens {
-		return fmt.Errorf("quota must be between 0 and %d", maxQuotaTokens)
+		return invalid("quota must be between 0 and %d", maxQuotaTokens)
 	}
 	if req.Quota > 0 && !req.QuotaLimited {
-		return fmt.Errorf("quota needs quotaLimited to be set")
+		return invalid("quota needs quotaLimited to be set")
 	}
 	return nil
 }
@@ -120,60 +119,12 @@ func (h *Handler) CreateCaller(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
-	name := strings.TrimSpace(req.Name)
-	if len(validation.IsDNS1123Label(name)) > 0 {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "name must be lowercase letters, digits or '-', and at most 63 characters"})
-		return
-	}
-	models, err := parseCallerModels(req.Models)
-	if err == nil {
-		err = validateCallerLimits(&req)
-	}
+	caller, key, err := clusterGateway{cs}.createCaller(c.Request.Context(), &req)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		writeGatewayError(c, err)
 		return
 	}
-	admin, ok := limitsAdmin(c, cs, &req)
-	if !ok {
-		return
-	}
-	var count int64
-	if err := model.DB.Model(&model.ModelCaller{}).Where("cluster_name = ? AND name = ?", cs.Name, name).Count(&count).Error; err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-		return
-	}
-	if count > 0 {
-		c.JSON(http.StatusConflict, gin.H{"error": fmt.Sprintf("caller %s already exists", name)})
-		return
-	}
-	key, err := newAPIKey()
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-		return
-	}
-	caller := model.ModelCaller{
-		ClusterName: cs.Name,
-		Name:        name,
-		Description: strings.TrimSpace(req.Description),
-		Enabled:     true,
-		APIKey:      model.SecretString(key),
-		AllowAll:    req.AllowAll,
-		Models:      models,
-
-		TokensPerMinute: req.TokensPerMinute,
-		QuotaLimited:    req.QuotaLimited,
-	}
-	if caller.QuotaLimited && !startQuota(c, admin, caller.Name, req.Quota) {
-		return
-	}
-	if err := model.DB.Create(&caller).Error; err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-		return
-	}
-	if !syncGatewayIfInstalled(c, cs) {
-		return
-	}
-	c.JSON(http.StatusCreated, createdCaller{ModelCaller: callerView(caller), APIKey: key})
+	c.JSON(http.StatusCreated, createdCaller{ModelCaller: callerView(*caller), APIKey: key})
 }
 
 func (h *Handler) UpdateCaller(c *gin.Context) {
@@ -186,45 +137,12 @@ func (h *Handler) UpdateCaller(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
-	if req.Enabled == nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "enabled is required"})
-		return
-	}
-	models, err := parseCallerModels(req.Models)
-	if err == nil {
-		err = validateCallerLimits(&req)
-	}
-	if err == nil && req.Quota != 0 {
-		err = fmt.Errorf("quota can only be set when creating a caller; adjust the quota instead")
-	}
+	updated, err := clusterGateway{cs}.updateCaller(c.Request.Context(), caller, &req)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		writeGatewayError(c, err)
 		return
 	}
-	admin, ok := limitsAdmin(c, cs, &req)
-	if !ok {
-		return
-	}
-	// A caller that becomes quota-limited starts without quota, whatever it
-	// held before.
-	if req.QuotaLimited && !caller.QuotaLimited && !startQuota(c, admin, caller.Name, 0) {
-		return
-	}
-	updated := *caller
-	updated.Description = strings.TrimSpace(req.Description)
-	updated.Enabled = *req.Enabled
-	updated.AllowAll = req.AllowAll
-	updated.Models = models
-	updated.TokensPerMinute = req.TokensPerMinute
-	updated.QuotaLimited = req.QuotaLimited
-	if err := model.DB.Save(&updated).Error; err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-		return
-	}
-	if !syncGatewayIfInstalled(c, cs) {
-		return
-	}
-	c.JSON(http.StatusOK, callerView(updated))
+	c.JSON(http.StatusOK, callerView(*updated))
 }
 
 func (h *Handler) GetCallerKey(c *gin.Context) {
@@ -240,16 +158,9 @@ func (h *Handler) ResetCallerKey(c *gin.Context) {
 	if !ok {
 		return
 	}
-	key, err := newAPIKey()
+	key, err := clusterGateway{cs}.resetCallerKey(c.Request.Context(), caller)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-		return
-	}
-	if err := model.DB.Model(caller).Update("api_key", model.SecretString(key)).Error; err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-		return
-	}
-	if !syncGatewayIfInstalled(c, cs) {
+		writeGatewayError(c, err)
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"apiKey": key})
@@ -260,21 +171,8 @@ func (h *Handler) DeleteCaller(c *gin.Context) {
 	if !ok {
 		return
 	}
-	if err := model.DB.Delete(caller).Error; err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-		return
-	}
-	if !syncGatewayIfInstalled(c, cs) {
-		return
-	}
-	// ai-quota cannot delete a quota; an empty one reads and acts the same,
-	// and keeps a later caller of this name from inheriting it.
-	admin, err := newQuotaAdmin(cs)
-	if err == nil {
-		err = admin.set(c.Request.Context(), caller.Name, 0)
-	}
-	if err != nil && !errors.Is(err, errQuotaUnavailable) {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "the caller was deleted, but clearing its quota on the gateway failed: " + err.Error()})
+	if err := (clusterGateway{cs}).deleteCaller(c.Request.Context(), caller); err != nil {
+		writeGatewayError(c, err)
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"message": "caller deleted"})

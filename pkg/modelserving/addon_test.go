@@ -121,6 +121,13 @@ func chartStatusJSON(name, testedVersion string) string {
 // addonOperator and returns the response status and body.
 func callAddon(t *testing.T, cs *cluster.ClientSet, method, route, body string, handle func(*Handler, *gin.Context)) (int, string) {
 	t.Helper()
+	return callRoute(t, cs, method, route, strings.Replace(route, ":cluster", "test", 1), body, handle)
+}
+
+// callRoute serves one request for path on route as addonOperator and
+// returns the response status and body.
+func callRoute(t *testing.T, cs *cluster.ClientSet, method, route, path, body string, handle func(*Handler, *gin.Context)) (int, string) {
+	t.Helper()
 	gin.SetMode(gin.TestMode)
 	handler := &Handler{cm: testClusters{"test": cs}}
 	engine := gin.New()
@@ -129,7 +136,6 @@ func callAddon(t *testing.T, cs *cluster.ClientSet, method, route, body string, 
 	})
 	engine.Handle(method, route, func(c *gin.Context) { handle(handler, c) })
 	recorder := httptest.NewRecorder()
-	path := strings.Replace(route, ":cluster", "test", 1)
 	engine.ServeHTTP(recorder, httptest.NewRequest(method, path, strings.NewReader(body)))
 	return recorder.Code, recorder.Body.String()
 }
