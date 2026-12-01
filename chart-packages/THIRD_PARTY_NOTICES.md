@@ -5,7 +5,7 @@ the chart versions the platform is verified with, so a platform run from this
 repository can install its components without downloading charts. The
 packages are distributed under their own licenses, not MPlatform's.
 
-All packages except `gpu-operator` are the upstream releases, unmodified;
+All packages except `gpu-operator` and `llm-d-crds` are the upstream releases, unmodified;
 their SHA-256 checksums match the packages the upstream repositories serve.
 
 | Package | Source | License | SHA-256 |
@@ -18,12 +18,18 @@ their SHA-256 checksums match the packages the upstream repositories serve.
 | `higress-core-2.2.6.tgz` | [alibaba/higress](https://github.com/alibaba/higress), `https://higress.io/helm-charts` | Apache-2.0 | `14d34483346ce52fb8bbd0b982264b25ebc5aa4000cf2ec6527e2b5328f49ffc` |
 | `fluid-1.0.8.tgz` | [fluid-cloudnative/fluid](https://github.com/fluid-cloudnative/fluid), `https://fluid-cloudnative.github.io/charts` | Apache-2.0 | `98feb1938e36b91a7bdd72dd5d6e44925bb55e0f245b4512bd5af7ddd3a7ac79` |
 | `gpu-operator-v26.7.2-mplatform.1.tgz` | [NVIDIA/gpu-operator](https://github.com/NVIDIA/gpu-operator) v26.7.2, `https://helm.ngc.nvidia.com/nvidia`, modified | Apache-2.0 | `59bae387841e2f370eb2ebe017cca2150cc78a2c1e99a55bdd4d04de686a23fe` |
+| `llm-d-crds-1.6.2-mplatform.1.tgz` | [kubernetes-sigs/gateway-api](https://github.com/kubernetes-sigs/gateway-api) v1.5.0 standard channel and [kubernetes-sigs/gateway-api-inference-extension](https://github.com/kubernetes-sigs/gateway-api-inference-extension) v1.6.2 manifests, wrapped in a chart | Apache-2.0 | `1b8ca1d9d2e952e9e377964002cfa252162631979add72e81b73ae715e3f9f60` |
 
 `gpu-operator-v26.7.2-mplatform.1.tgz` is built by `make gpu-operator-chart`
 from the upstream chart. It changes the DCGM Exporter ServiceMonitor values
 and adds a GPU dashboard derived from the dcgm-exporter dashboard (Apache-2.0);
 [charts/addons/gpu-operator](../charts/addons/gpu-operator/README.md) lists
 the changes.
+
+`llm-d-crds-1.6.2-mplatform.1.tgz` is built by `make llm-d-crds-chart`. It
+holds the two upstream manifests as files its one template renders, their
+content unmodified, with the Gateway API's upgrade policy in a file of its own; [charts/addons/llm-d-crds](../charts/addons/llm-d-crds/README.md)
+says how.
 
 The license texts are at <https://www.apache.org/licenses/LICENSE-2.0> and
 <https://mozilla.org/MPL/2.0/>.

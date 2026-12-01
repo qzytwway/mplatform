@@ -2357,9 +2357,9 @@
         "llm-d": "llm-d 路由（llm-d v1.0.0）把每个请求发给缓存了最多提示词前缀、负载最轻的服务器；PD 分离时同时挑选 Prefill 和 Decode 服务器。它的 InferencePool 登记了服务的全部服务 Pod。"
       },
       "routingBlockers": {
-        "noInferencePool": "未安装 InferencePool CRD"
+        "noInferencePool": "未安装 llm-d"
       },
-      "inferencePoolInstall": "llm-d 路由需要 InferencePool CRD，平台不会自动安装。集群管理员可以用下面的命令安装：",
+      "inferencePoolInstall": "llm-d 路由需要先在当前集群安装 llm-d，请到“推理服务”页面安装。",
       "llmdImages": {
         "eppImage": "调度器（EPP）镜像",
         "proxyImage": "代理（Envoy）镜像",
@@ -2809,6 +2809,18 @@
         "viewService": "查看推理服务",
         "editLimit": "调整限流",
         "viewAlerts": "查看告警"
+      }
+    },
+    "llmd": {
+      "title": "llm-d",
+      "description": "可选组件。llm-d 把每个请求发给提示词缓存命中最多、负载最低的副本，PD 分离也由它来路由。安装它会在当前集群里添加 Gateway API 和 InferencePool 的资源定义，本身不运行任何程序。",
+      "crdPresent": "当前集群已有其中一部分资源定义，但不是由本平台安装的。平台只安装缺少的部分，llm-d 路由会直接使用已有的定义。",
+      "definedElsewhere": "当前集群已有这些资源定义，但不是由本平台安装的。llm-d 路由会直接使用它们，无需安装。",
+      "installed": "llm-d 已安装",
+      "messages": {
+        "installed": "llm-d 已安装",
+        "uninstalled": "llm-d 已卸载",
+        "uninstallNote": "请先删除走 llm-d 路由的推理服务，以及当前集群中其他所有的 InferencePool、Gateway、HTTPRoute 和其他 Gateway API 路由：卸载会删除本平台安装的资源定义，以及用它们创建的所有对象。"
       }
     },
     "fluid": {

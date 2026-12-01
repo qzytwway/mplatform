@@ -560,7 +560,7 @@ func TestRequireLLMD(t *testing.T) {
 		want    string
 	}{
 		{name: "default routing needs neither", body: singleBody(), version: "v1.28.0", status: http.StatusOK},
-		{name: "llm-d needs the InferencePool CRD", body: llmdBody(), version: "v1.30.0", status: http.StatusBadRequest, want: "kubectl apply -f " + inferencePoolCRDURL},
+		{name: "llm-d needs the InferencePool CRD", body: llmdBody(), version: "v1.30.0", status: http.StatusBadRequest, want: "llm-d routing needs llm-d installed in this cluster first"},
 		{name: "aggregated llm-d runs without sidecar containers", body: llmdBody(), version: "v1.28.3", crd: true, status: http.StatusOK},
 		{name: "pd llm-d needs sidecar containers", body: llmdPDBody(), version: "v1.28.3", crd: true, status: http.StatusBadRequest, want: "Kubernetes 1.29 or later"},
 		{name: "pd llm-d on a 1.29 cluster", body: llmdPDBody(), version: "v1.29.0-gke.1500", crd: true, status: http.StatusOK},

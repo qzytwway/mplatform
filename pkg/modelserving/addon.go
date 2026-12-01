@@ -110,6 +110,9 @@ type addon struct {
 	// noun names it when it is not installed, title when empty.
 	noun   string
 	values func(*chart.Chart) map[string]any
+	// clusterValues, when set, gives the values to install with in a
+	// cluster, where they depend on what the cluster already has.
+	clusterValues func(context.Context, *cluster.ClientSet, *chart.Chart) (map[string]any, error)
 	// admit, when set, refuses to install the loaded chart, with the status
 	// of the response. Like inUse, it only reads the cluster, so a refusal
 	// changes nothing.
@@ -128,7 +131,14 @@ func (a addon) install(ctx context.Context, cs *cluster.ClientSet, operatorID ui
 			return status, err
 		}
 	}
-	return a.release.installChart(ctx, cs, operatorID, loaded, a.values(loaded))
+	values := a.values(loaded)
+	if a.clusterValues != nil {
+		var err error
+		if values, err = a.clusterValues(ctx, cs, loaded); err != nil {
+			return http.StatusInternalServerError, err
+		}
+	}
+	return a.release.installChart(ctx, cs, operatorID, loaded, values)
 }
 
 // uninstall answers 404 when the platform has not installed the add-on and

@@ -171,10 +171,9 @@ export interface ModelServingStatus {
   disaggregatedSet: boolean
   installed: boolean
   chart: ComponentChart
-  // llm-d routing needs the InferencePool CRD, which the platform does not
-  // install; the manifest is what to install it from.
+  // llm-d routing needs the InferencePool CRD, which the llm-d add-on
+  // installs.
   inferencePool: boolean
-  inferencePoolManifest: string
 }
 
 // How requests reach the serving pods: unset for the OpenAI Service, or the
@@ -424,6 +423,33 @@ export function installLWS(cluster: string) {
 
 export function uninstallLWS(cluster: string) {
   return apiClient.delete<{ message: string }>(clusterPath(cluster, '/lws'))
+}
+
+// llm-d routes through the Gateway API and the InferencePool, which the
+// cluster may also have from elsewhere.
+export interface LLMDStatus {
+  gatewayAPI: boolean
+  inferencePool: boolean
+  installed: boolean
+  chart: ComponentChart
+}
+
+export function useLLMDStatus() {
+  const { currentCluster } = useCluster()
+  return useQuery({
+    queryKey: ['model-serving-llmd', currentCluster],
+    queryFn: () =>
+      apiClient.get<LLMDStatus>(clusterPath(currentCluster, '/llmd')),
+    enabled: !!currentCluster,
+  })
+}
+
+export function installLLMD(cluster: string) {
+  return apiClient.post<{ message: string }>(clusterPath(cluster, '/llmd'), {})
+}
+
+export function uninstallLLMD(cluster: string) {
+  return apiClient.delete<{ message: string }>(clusterPath(cluster, '/llmd'))
 }
 
 // Fluid serves the Datasets that inference services in other namespaces read

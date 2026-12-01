@@ -1,0 +1,6 @@
+# Each set of definitions is installed unless the cluster already has it from
+# elsewhere, which the platform decides when it installs the chart.
+gatewayAPI:
+  install: true
+inferencePool:
+  install: true

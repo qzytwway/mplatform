@@ -25,8 +25,6 @@ interface ServiceRoutingFieldsProps {
   defaults: Required<LLMDImages>
   // The i18n key of why llm-d cannot be chosen, if it cannot.
   blocker?: string
-  // Where the InferencePool CRD installs from, shown while it is missing.
-  inferencePoolManifest?: string
   // A PD service routed by llm-d in the node network, which the backend
   // rejects.
   hostNetworkConflict?: boolean
@@ -44,7 +42,6 @@ export function ServiceRoutingFields({
   onImagesChange,
   defaults,
   blocker,
-  inferencePoolManifest,
   hostNetworkConflict = false,
   editing = false,
 }: ServiceRoutingFieldsProps) {
@@ -121,13 +118,10 @@ export function ServiceRoutingFields({
           {t('modelServing.services.llmdHostNetwork')}
         </p>
       )}
-      {missingCRD && inferencePoolManifest && (
-        <div className="col-span-full space-y-1 text-xs text-muted-foreground">
-          <p>{t('modelServing.services.inferencePoolInstall')}</p>
-          <pre className="rounded-md bg-muted p-2 font-mono break-all whitespace-pre-wrap">
-            kubectl apply -f {inferencePoolManifest}
-          </pre>
-        </div>
+      {missingCRD && (
+        <p className="col-span-full text-xs text-muted-foreground">
+          {t('modelServing.services.inferencePoolInstall')}
+        </p>
       )}
     </>
   )

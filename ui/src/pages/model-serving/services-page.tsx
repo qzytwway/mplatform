@@ -22,6 +22,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Action, ActionTable } from '@/components/action-table'
 import { DeleteConfirmationDialog } from '@/components/delete-confirmation-dialog'
 import { formatGPUSpec } from '@/components/model-serving/gpu-spec'
+import { LLMDCard } from '@/components/model-serving/llmd-card'
 import { LWSCard } from '@/components/model-serving/lws-card'
 import { engineLabel } from '@/components/model-serving/service-modes'
 
@@ -229,6 +230,7 @@ export function ServicesPage() {
         </Button>
       </div>
       <LWSCard />
+      <LLMDCard />
       {renderContent()}
 
       <DeleteConfirmationDialog

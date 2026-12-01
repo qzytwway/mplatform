@@ -64,6 +64,10 @@ func gatewayValues(gateway *model.ModelGateway, metrics map[string]any, storageC
 		// The plugins reach Redis by its Service name, which the gateway
 		// only resolves when it is given every Service of the cluster.
 		"onlyPushRouteCluster": false,
+		// Lets routes send to an InferencePool, which llm-d routing
+		// publishes through. It changes nothing for the routes of a cluster
+		// without the definitions, and needs no restart once they come.
+		"enableInferenceExtension": true,
 	}
 	if gateway.Hub != "" {
 		global["hub"] = gateway.Hub

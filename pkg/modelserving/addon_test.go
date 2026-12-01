@@ -28,6 +28,7 @@ import (
 	"helm.sh/helm/v4/pkg/storage"
 	"helm.sh/helm/v4/pkg/storage/driver"
 	corev1 "k8s.io/api/core/v1"
+	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -181,8 +182,8 @@ func TestLWSAddonRoutes(t *testing.T) {
 	const route = "/clusters/:cluster/lws"
 	const statusRoute = "/clusters/:cluster/status"
 	statusJSON := func(installed bool) string {
-		return fmt.Sprintf(`{"lws":true,"disaggregatedSet":false,"installed":%t,"chart":%s,"inferencePool":false,"inferencePoolManifest":%q}`,
-			installed, chartStatusJSON(lwsChartName, testedLWSVersion), inferencePoolCRDURL)
+		return fmt.Sprintf(`{"lws":true,"disaggregatedSet":false,"installed":%t,"chart":%s,"inferencePool":false}`,
+			installed, chartStatusJSON(lwsChartName, testedLWSVersion))
 	}
 
 	code, body := callAddon(t, cs, http.MethodGet, statusRoute, "", (*Handler).GetStatus)
@@ -242,6 +243,144 @@ func TestFluidAddonRoutes(t *testing.T) {
 	assertResponse(t, http.StatusNotFound, `{"error":"Fluid is not installed by this platform"}`, code, body)
 
 	assert.Equal(t, []string{"install fluid by 7", "delete fluid by 7"}, releaseHistory(t))
+}
+
+// definition is a CRD of one of the sets the llm-d add-on installs, as the
+// add-on's release or something else installed it.
+func definition(name, group, kind string, byAddon bool) *apiextensionsv1.CustomResourceDefinition {
+	crd := crdObject(name)
+	crd.Spec.Group = group
+	crd.Spec.Names.Kind = kind
+	crd.Spec.Versions = []apiextensionsv1.CustomResourceDefinitionVersion{{Name: "v1", Storage: true}}
+	if byAddon {
+		crd.Annotations = map[string]string{"meta.helm.sh/release-name": "llm-d-crds", "meta.helm.sh/release-namespace": "llm-d-system"}
+	}
+	return crd
+}
+
+func inferencePoolDefinition(byAddon bool) *apiextensionsv1.CustomResourceDefinition {
+	return definition(inferencePoolCRD, "inference.networking.k8s.io", "InferencePool", byAddon)
+}
+
+func httpRouteDefinition(byAddon bool) *apiextensionsv1.CustomResourceDefinition {
+	return definition(httpRouteCRD, "gateway.networking.k8s.io", "HTTPRoute", byAddon)
+}
+
+func TestLLMDAddonRoutes(t *testing.T) {
+	setupAddonDB(t, addonChart(llmdChartName, addonChartVersion, ""))
+	useMemoryHelm(t)
+	ctx := context.Background()
+	cs := fakeClientSet(t)
+	const route = "/clusters/:cluster/llmd"
+	statusJSON := func(defined, installed bool) string {
+		return fmt.Sprintf(`{"gatewayAPI":false,"inferencePool":%t,"installed":%t,"chart":%s}`, defined, installed, chartStatusJSON(llmdChartName, testedLLMDVersion))
+	}
+	everySet := map[string]any{"gatewayAPI": map[string]any{"install": true}, "inferencePool": map[string]any{"install": true}}
+
+	code, body := callAddon(t, cs, http.MethodGet, route, "", (*Handler).GetLLMD)
+	assertResponse(t, http.StatusOK, statusJSON(false, false), code, body)
+	code, body = callAddon(t, cs, http.MethodDelete, route, "", (*Handler).UninstallLLMD)
+	assertResponse(t, http.StatusNotFound, `{"error":"llm-d is not installed by this platform"}`, code, body)
+
+	code, body = callAddon(t, cs, http.MethodPost, route, "", (*Handler).InstallLLMD)
+	assertResponse(t, http.StatusCreated, `{"message":"llm-d installed"}`, code, body)
+	assert.Equal(t, everySet, helmRelease(t, llmdNamespace, llmdReleaseName).Config)
+
+	// What the release defines, and a pool made of it.
+	pool := &unstructured.Unstructured{}
+	pool.SetGroupVersionKind(inferencePoolGVK)
+	pool.SetNamespace("default")
+	pool.SetName("qwen")
+	require.NoError(t, cs.K8sClient.Create(ctx, inferencePoolDefinition(true)))
+	require.NoError(t, cs.K8sClient.Create(ctx, pool))
+	code, body = callAddon(t, cs, http.MethodGet, route, "", (*Handler).GetLLMD)
+	assertResponse(t, http.StatusOK, statusJSON(true, true), code, body)
+	// Its own definitions do not make a second install something else.
+	code, body = callAddon(t, cs, http.MethodPost, route, "", (*Handler).InstallLLMD)
+	assertResponse(t, http.StatusConflict, `{"error":"llm-d-crds is already installed"}`, code, body)
+
+	code, body = callAddon(t, cs, http.MethodDelete, route, "", (*Handler).UninstallLLMD)
+	assertResponse(t, http.StatusConflict,
+		`{"error":"delete every InferencePool in this cluster first, including those of inference services routed by llm-d: uninstalling removes them"}`, code, body)
+	require.NoError(t, cs.K8sClient.Delete(ctx, pool))
+	code, body = callAddon(t, cs, http.MethodDelete, route, "", (*Handler).UninstallLLMD)
+	assertResponse(t, http.StatusOK, `{"message":"llm-d uninstalled"}`, code, body)
+
+	assert.Nil(t, helmRelease(t, llmdNamespace, llmdReleaseName))
+	assert.Equal(t, []string{"install llm-d-crds by 7", "delete llm-d-crds by 7"}, releaseHistory(t))
+}
+
+// A set of definitions the cluster has from elsewhere is used, not replaced.
+func TestInstallLLMDInstallsTheSetsTheClusterLacks(t *testing.T) {
+	tests := []struct {
+		name    string
+		defined []client.Object
+		status  int
+		body    string
+		values  map[string]any
+	}{
+		{
+			name:    "an InferencePool definition applied by hand",
+			defined: []client.Object{inferencePoolDefinition(false)},
+			status:  http.StatusCreated,
+			body:    `{"message":"llm-d installed"}`,
+			values:  map[string]any{"gatewayAPI": map[string]any{"install": true}, "inferencePool": map[string]any{"install": false}},
+		},
+		{
+			name:    "the Gateway API of another gateway",
+			defined: []client.Object{httpRouteDefinition(false)},
+			status:  http.StatusCreated,
+			body:    `{"message":"llm-d installed"}`,
+			values:  map[string]any{"gatewayAPI": map[string]any{"install": false}, "inferencePool": map[string]any{"install": true}},
+		},
+		{
+			name:    "both, which leaves nothing to install",
+			defined: []client.Object{httpRouteDefinition(false), inferencePoolDefinition(false)},
+			status:  http.StatusConflict,
+			body:    `{"error":"the Gateway API and the InferencePool are already defined in this cluster, not by this platform; llm-d routing uses them as they are"}`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			setupAddonDB(t, addonChart(llmdChartName, addonChartVersion, ""))
+			useMemoryHelm(t)
+			cs := fakeClientSet(t, tt.defined...)
+
+			code, body := callAddon(t, cs, http.MethodPost, "/clusters/:cluster/llmd", "", (*Handler).InstallLLMD)
+
+			assertResponse(t, tt.status, tt.body, code, body)
+			rel := helmRelease(t, llmdNamespace, llmdReleaseName)
+			if tt.values == nil {
+				assert.Nil(t, rel)
+				return
+			}
+			assert.Equal(t, tt.values, rel.Config)
+		})
+	}
+}
+
+// Uninstalling only removes what the add-on installed, so only that keeps it.
+func TestUninstallLLMDIgnoresDefinitionsItDidNotInstall(t *testing.T) {
+	setupAddonDB(t, addonChart(llmdChartName, addonChartVersion, ""))
+	useMemoryHelm(t)
+	route := &unstructured.Unstructured{}
+	route.SetGroupVersionKind(schema.GroupVersionKind{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "HTTPRoute"})
+	route.SetNamespace("default")
+	route.SetName("someone-elses")
+	class := &unstructured.Unstructured{}
+	class.SetGroupVersionKind(schema.GroupVersionKind{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "GatewayClass"})
+	class.SetName("higress")
+	cs := fakeClientSet(t, httpRouteDefinition(false), route)
+	code, body := callAddon(t, cs, http.MethodPost, "/clusters/:cluster/llmd", "", (*Handler).InstallLLMD)
+	assertResponse(t, http.StatusCreated, `{"message":"llm-d installed"}`, code, body)
+	// The add-on's own definitions hold nothing but a class a gateway made.
+	require.NoError(t, cs.K8sClient.Create(context.Background(), inferencePoolDefinition(true)))
+	require.NoError(t, cs.K8sClient.Create(context.Background(), definition("gatewayclasses.gateway.networking.k8s.io", "gateway.networking.k8s.io", "GatewayClass", true)))
+	require.NoError(t, cs.K8sClient.Create(context.Background(), class))
+
+	code, body = callAddon(t, cs, http.MethodDelete, "/clusters/:cluster/llmd", "", (*Handler).UninstallLLMD)
+
+	assertResponse(t, http.StatusOK, `{"message":"llm-d uninstalled"}`, code, body)
 }
 
 func TestGPUAddonRoutes(t *testing.T) {
@@ -374,6 +513,7 @@ func TestAddonInstallWithoutChart(t *testing.T) {
 	}{
 		{"/clusters/:cluster/lws", "", (*Handler).InstallLWS, lwsChartName},
 		{"/clusters/:cluster/fluid", "", (*Handler).InstallFluid, fluidChartName},
+		{"/clusters/:cluster/llmd", "", (*Handler).InstallLLMD, llmdChartName},
 		{"/clusters/:cluster/gpu-operator", `{}`, (*Handler).InstallGPUOperator, gpuOperatorChartName},
 		{"/clusters/:cluster/hami", "", (*Handler).InstallHAMi, hamiChartName},
 		{"/clusters/:cluster/gateway", `{"nodeHost":"10.0.0.1"}`, (*Handler).InstallGateway, gatewayChartName},
@@ -400,6 +540,9 @@ func TestAddonRoutesInUnknownCluster(t *testing.T) {
 		{http.MethodGet, "/clusters/:cluster/status", (*Handler).GetStatus},
 		{http.MethodPost, "/clusters/:cluster/lws", (*Handler).InstallLWS},
 		{http.MethodDelete, "/clusters/:cluster/lws", (*Handler).UninstallLWS},
+		{http.MethodGet, "/clusters/:cluster/llmd", (*Handler).GetLLMD},
+		{http.MethodPost, "/clusters/:cluster/llmd", (*Handler).InstallLLMD},
+		{http.MethodDelete, "/clusters/:cluster/llmd", (*Handler).UninstallLLMD},
 		{http.MethodGet, "/clusters/:cluster/fluid", (*Handler).GetFluid},
 		{http.MethodPost, "/clusters/:cluster/fluid", (*Handler).InstallFluid},
 		{http.MethodDelete, "/clusters/:cluster/fluid", (*Handler).UninstallFluid},

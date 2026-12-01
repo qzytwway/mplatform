@@ -12,7 +12,7 @@ vi.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }))
 
-const MANIFEST = 'https://example.com/v1-manifests.yaml'
+const INSTALL_HINT = 'modelServing.services.inferencePoolInstall'
 const NO_POOL = 'modelServing.services.routingBlockers.noInferencePool'
 const IMAGES = { eppImage: '', proxyImage: '', sidecarImage: '' }
 
@@ -39,7 +39,6 @@ function renderFields({
         onImagesChange={() => {}}
         defaults={SERVICE_OPTIONS.llmd}
         blocker={blocker}
-        inferencePoolManifest={MANIFEST}
         editing={editing}
       />
     </div>
@@ -70,7 +69,7 @@ describe('ServiceRoutingFields', () => {
     const option = openRouting()
     expect(option).toHaveAttribute('aria-disabled', 'true')
     expect(option).toHaveTextContent(NO_POOL)
-    expect(screen.getByText(`kubectl apply -f ${MANIFEST}`)).toBeInTheDocument()
+    expect(screen.getByText(INSTALL_HINT)).toBeInTheDocument()
   })
 
   it('offers llm-d once the cluster can run it', () => {
@@ -80,14 +79,14 @@ describe('ServiceRoutingFields', () => {
     fireEvent.click(openRouting())
 
     expect(onRoutingChange).toHaveBeenCalledWith('llm-d')
-    expect(screen.queryByText(/kubectl apply/)).not.toBeInTheDocument()
+    expect(screen.queryByText(INSTALL_HINT)).not.toBeInTheDocument()
   })
 
   it('locks the routing of a service being edited, whatever the cluster has', () => {
     renderFields({ routing: 'llm-d', blocker: NO_POOL, editing: true })
 
     expect(routingSelect()).toBeDisabled()
-    expect(screen.queryByText(/kubectl apply/)).not.toBeInTheDocument()
+    expect(screen.queryByText(INSTALL_HINT)).not.toBeInTheDocument()
   })
 
   it.each([

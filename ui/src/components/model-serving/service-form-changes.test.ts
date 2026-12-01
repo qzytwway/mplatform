@@ -21,7 +21,6 @@ const STATUS: ModelServingStatus = {
   installed: true,
   chart: { name: 'lws' },
   inferencePool: true,
-  inferencePoolManifest: 'https://example.com/v1-manifests.yaml',
 }
 
 const vllm = (patch: Partial<ServiceFormValues> = {}): ServiceFormValues => ({

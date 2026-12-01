@@ -2,6 +2,7 @@ package modelserving
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -34,8 +35,6 @@ const (
 	routingAnnotation = "model-serving.mplatform.io/routing"
 
 	inferencePoolCRD = "inferencepools.inference.networking.k8s.io"
-	// inferencePoolCRDURL is the manifest llm-d v1.0.0 installs the CRD from.
-	inferencePoolCRDURL = "https://github.com/kubernetes-sigs/gateway-api-inference-extension/releases/download/v1.6.2/v1-manifests.yaml"
 
 	defaultEPPImage     = "ghcr.io/llm-d/llm-d-router-endpoint-picker:v1.0.0"
 	defaultProxyImage   = "docker.io/envoyproxy/envoy:distroless-v1.33.2"
@@ -190,7 +189,7 @@ func requireLLMD(ctx context.Context, cs *cluster.ClientSet, req *serviceRequest
 		return http.StatusInternalServerError, err
 	}
 	if !installed {
-		return http.StatusBadRequest, fmt.Errorf("llm-d routing needs the InferencePool CRD, which is not installed in this cluster; install it with: kubectl apply -f %s", inferencePoolCRDURL)
+		return http.StatusBadRequest, errors.New("llm-d routing needs llm-d installed in this cluster first")
 	}
 	if req.Mode == modePD && !runsSidecars(cs.Version) {
 		return http.StatusBadRequest, fmt.Errorf("llm-d routing of %s services needs Kubernetes %s or later, which runs sidecar containers; this cluster runs %q", modePD, "1.29", cs.Version)

@@ -348,7 +348,6 @@ export function ServiceConfigForm({
                 onImagesChange={(llmd) => set({ llmd })}
                 defaults={options.llmd}
                 blocker={routingBlocker(modelType, status)}
-                inferencePoolManifest={status?.inferencePoolManifest}
                 hostNetworkConflict={hostNetworkConflict}
                 editing={editing}
               />
