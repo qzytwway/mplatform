@@ -424,6 +424,21 @@ func TestPublishServiceRefusesATakenRouteName(t *testing.T) {
 	assert.Equal(t, []bool{false}, historyResults(t))
 }
 
+// The quota administration route is the gateway's, not the service's: when
+// its name is taken the sync failed, and the service's own route is free.
+func TestPublishServiceFailsWhenTheQuotaRouteNameIsTaken(t *testing.T) {
+	foreign := &networkingv1.Ingress{ObjectMeta: metav1.ObjectMeta{
+		Namespace: "higress-system", Name: "mplatform-quota-admin", Labels: map[string]string{serviceLabel: "someone-else"},
+	}}
+	cs, _ := setupGateway(t, testQuotaKey, interceptor.Funcs{}, append(serviceWorkload("qwen", "qwen", false), crdObject(lwsCRD), foreign)...)
+
+	code, body := callRoute(t, cs, http.MethodPut, publishRoute, "/clusters/test/services/default/qwen/publish", `{"published":true}`, (*Handler).PublishService)
+
+	assertResponse(t, http.StatusInternalServerError, `{"error":"the service was not published: failed to apply the quota administration route: an Ingress with the gateway route's name already exists"}`, code, body)
+	assert.False(t, qwenHasRoute(t, cs))
+	assert.Equal(t, []bool{false}, historyResults(t))
+}
+
 func TestUnpublishServiceIsSavedWhenTheSyncFails(t *testing.T) {
 	cs, _ := setupGateway(t, testQuotaKey, failingPlugins(), append(serviceWorkload("qwen", "qwen", true), crdObject(lwsCRD))...)
 

@@ -172,6 +172,13 @@ func (g clusterGateway) updateCaller(ctx context.Context, caller *model.ModelCal
 	updated.TokensPerMinute = req.TokensPerMinute
 	updated.QuotaLimited = req.QuotaLimited
 	if err := model.DB.Save(&updated).Error; err != nil {
+		if req.QuotaLimited && !caller.QuotaLimited {
+			// The caller stays unlimited, so it gets back the quota that
+			// exempts it while quotas are enforced.
+			if restoreErr := admin.set(context.WithoutCancel(ctx), caller.Name, unlimitedQuota); restoreErr != nil {
+				klog.Errorf("Failed to restore the quota exemption of caller %s in cluster %s, resync the gateway: %v", caller.Name, g.cs.Name, restoreErr)
+			}
+		}
 		return nil, err
 	}
 	return &updated, g.sync(ctx)

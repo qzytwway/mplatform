@@ -2,12 +2,14 @@ package modelserving
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/qzytwway/mplatform/pkg/cluster"
 	"github.com/qzytwway/mplatform/pkg/model"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -194,6 +196,25 @@ func TestCallerThatBecomesQuotaLimitedStartsWithoutQuota(t *testing.T) {
 	tokens, _ := quotas.quota("team-a")
 	assert.Zero(t, tokens)
 	assert.True(t, quotasEnforced(t, cs))
+}
+
+// While quotas are enforced, a caller that is not limited is let through by
+// the quota that exempts it. Limiting it empties that quota first, so a save
+// that then fails must not leave the caller, still unlimited, without one.
+func TestCallerKeepsItsExemptionWhenLimitingItIsNotSaved(t *testing.T) {
+	cs, quotas := setupGateway(t, testQuotaKey, interceptor.Funcs{})
+	caller := saveCaller(t, model.ModelCaller{Name: "team-a", Enabled: true})
+	quotas.quotas["team-a"] = unlimitedTokens
+	require.NoError(t, model.DB.Callback().Update().Before("gorm:update").Register("fail", func(db *gorm.DB) {
+		_ = db.AddError(errors.New("database is down"))
+	}))
+	enabled := true
+
+	_, err := clusterGateway{cs}.updateCaller(context.Background(), &caller, &callerRequest{Enabled: &enabled, QuotaLimited: true})
+
+	require.EqualError(t, err, "database is down")
+	tokens, _ := quotas.quota("team-a")
+	assert.Equal(t, unlimitedTokens, tokens)
 }
 
 func TestRateLimitedCallerIsLimitedPerMinute(t *testing.T) {
