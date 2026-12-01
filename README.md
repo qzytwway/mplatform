@@ -258,7 +258,9 @@ kubectl rollout restart deployment/mplatform --namespace mplatform-system
 
 要用 llm-d 路由，先在“推理服务”页面安装 llm-d。它装的是 llm-d 路由依赖的两套定义：Gateway API（v1.5.0 标准通道）和 Gateway API Inference Extension 的 InferencePool（v1.6.2，即 llm-d v1.0.0 对应的版本）。两者打包成平台自带的 `llm-d-crds` chart，离线环境也能安装，换版本时用 `make llm-d-crds-chart` 重新构建，详见 [charts/addons/llm-d-crds](charts/addons/llm-d-crds/README.md)。
 
-集群里已经有其中一套定义（比如别的网关装过 Gateway API，或者之前手工装过 InferencePool）时，平台不会覆盖它，只安装缺少的那一套，llm-d 路由直接使用已有的定义；两套都已存在时没有可装的，安装会被拒绝。卸载会删除平台装的定义以及用它们创建的所有对象（InferencePool、Gateway、HTTPRoute 和其他 Gateway API 路由），所以只要还有这类对象，平台就拒绝卸载；网关自己创建的 GatewayClass 不算。Gateway API 的升级保护策略需要 Kubernetes 1.30，更早的集群不安装它。
+集群里已经有其中一套定义（比如别的网关装过 Gateway API，或者之前手工装过 InferencePool）时，平台不会覆盖它，只安装缺少的那一套，llm-d 路由直接使用已有的定义；两套都已存在时没有可装的，安装会被拒绝。卸载会删除平台装的定义以及用它们创建的所有对象（InferencePool、Gateway、HTTPRoute 和其他 Gateway API 路由），所以只要还有这类对象，平台就拒绝卸载；网关自己创建的 GatewayClass 和平台为发布创建的 Gateway（`higress-system/mplatform`）不算。Gateway API 的升级保护策略需要 Kubernetes 1.30，更早的集群不安装它。
+
+发布走 llm-d 路由的服务时，平台不建 Ingress，而是建一条指向该服务 InferencePool 的 HTTPRoute，网关直接向服务的调度器询问该把请求发给哪个 Pod；调用方密钥、限流和配额的规则与其他服务相同。这条路不经过服务自带的 Envoy，所以由网关的 transformer 插件删掉客户端传来的、只该由调度器设置的请求头（指定后端、改写模型名、指定优先级）。为此调度器以不加密的 gRPC 提供服务（网关到模型 Pod 本来也不加密）。在此功能之前安装的网关需要先在“网关”卡片上升级，否则发布会被拒绝。这条路径只在 kind 上用不做推理的假引擎验证过，没有用真实的模型引擎跑过，Higress 不在 llm-d 官方支持的网关名单里。
 
 llm-d 路由用到的镜像如下。离线环境要先同步它们，再在创建服务时把镜像地址改成内网地址：
 

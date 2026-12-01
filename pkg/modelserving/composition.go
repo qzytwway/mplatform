@@ -32,7 +32,20 @@ type companion struct {
 	suffix string
 }
 
-var ingressCompanion = companion{networkingv1.SchemeGroupVersion.WithKind("Ingress"), ingressSuffix}
+// A Published service has one Gateway route: an HTTPRoute to its
+// InferencePool when llm-d routes it, an Ingress to its OpenAI Service
+// otherwise. Both carry the same name, which the Gateway's rules go by.
+var (
+	ingressCompanion   = companion{networkingv1.SchemeGroupVersion.WithKind("Ingress"), ingressSuffix}
+	httpRouteCompanion = companion{httpRouteGVK, ingressSuffix}
+)
+
+func routeCompanion(workload *unstructured.Unstructured) companion {
+	if isRoutedByLLMD(workload) {
+		return httpRouteCompanion
+	}
+	return ingressCompanion
+}
 
 // serviceCompanions are every companion an Inference Service may have, in
 // the order they are deleted, the reverse of creation:
@@ -57,10 +70,11 @@ var serviceCompanions = []companion{
 }
 
 // llmdCompanions are the companions only a service routed by llm-d has,
-// deleted before the others: its InferencePool and the Service of its
-// endpoint picker. Other services are not looked up for them, so deleting one
-// needs no access to these kinds.
+// deleted before the others: its Gateway route once Published, its
+// InferencePool and the Service of its endpoint picker. Other services are
+// not looked up for them, so deleting one needs no access to these kinds.
 var llmdCompanions = []companion{
+	httpRouteCompanion,
 	{inferencePoolGVK, ""},
 	{corev1.SchemeGroupVersion.WithKind("Service"), routerSuffix},
 }
@@ -144,9 +158,9 @@ func deleteCompanion(ctx context.Context, cs *cluster.ClientSet, workload *unstr
 	object := &unstructured.Unstructured{}
 	object.SetGroupVersionKind(companion.gvk)
 	err := cs.K8sClient.Get(ctx, types.NamespacedName{Namespace: workload.GetNamespace(), Name: name + companion.suffix}, object)
-	// Only the PodMonitor, Dataset and InferencePool kinds may be missing, in
-	// clusters without their CRDs.
-	optional := companion.gvk == podMonitorGVK || companion.gvk == datasetGVK || companion.gvk == inferencePoolGVK
+	// Only the PodMonitor, Dataset, InferencePool and HTTPRoute kinds may be
+	// missing, in clusters without their CRDs.
+	optional := companion.gvk == podMonitorGVK || companion.gvk == datasetGVK || companion.gvk == inferencePoolGVK || companion.gvk == httpRouteGVK
 	if apierrors.IsNotFound(err) || (optional && apimeta.IsNoMatchError(err)) {
 		return nil
 	} else if err != nil {

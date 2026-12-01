@@ -13,6 +13,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/klog/v2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
@@ -25,7 +26,16 @@ const (
 	exactHeaderAnnotation = "higress.io/exact-match-header-"
 )
 
-var errIngressNameTaken = errors.New("an Ingress with the gateway route's name already exists")
+var (
+	errIngressNameTaken = errors.New("an Ingress with the gateway route's name already exists")
+
+	httpRouteGVK = schema.GroupVersionKind{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "HTTPRoute"}
+	gatewayGVK   = schema.GroupVersionKind{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "Gateway"}
+)
+
+// platformGatewayName names the Gateway the HTTPRoutes of Published services
+// attach to, which tells Higress to serve them on its HTTP port.
+const platformGatewayName = "mplatform"
 
 type publishRequest struct {
 	Published *bool `json:"published"`
@@ -92,7 +102,7 @@ func (h *Handler) PublishService(c *gin.Context) {
 // syncs the gateway. Until the sync lands the route is only covered by the
 // gateway-wide key check, so any failure takes the route down again.
 func publishService(ctx context.Context, cs *cluster.ClientSet, workload *unstructured.Unstructured) (*unstructured.Unstructured, error) {
-	if err := applyIngress(ctx, cs, buildIngress(workload)); err != nil {
+	if err := applyRoute(ctx, cs, workload); err != nil {
 		return nil, err
 	}
 	marked, err := markPublished(ctx, cs, workload, true)
@@ -112,7 +122,7 @@ func publishService(ctx context.Context, cs *cluster.ClientSet, workload *unstru
 // rollbackPublish removes the route first, so nothing stays reachable even
 // if a later step fails. marked is nil when the workload was never marked.
 func rollbackPublish(ctx context.Context, cs *cluster.ClientSet, workload, marked *unstructured.Unstructured) error {
-	if err := deleteCompanion(ctx, cs, workload, ingressCompanion); err != nil {
+	if err := deleteCompanion(ctx, cs, workload, routeCompanion(workload)); err != nil {
 		return err
 	}
 	if marked != nil {
@@ -130,7 +140,7 @@ func rollbackPublish(ctx context.Context, cs *cluster.ClientSet, workload, marke
 // unpublishService removes the route before the mark, so a failure never
 // leaves a route that is reachable but not marked as published.
 func unpublishService(ctx context.Context, cs *cluster.ClientSet, workload *unstructured.Unstructured) (*unstructured.Unstructured, error) {
-	if err := deleteCompanion(ctx, cs, workload, ingressCompanion); err != nil {
+	if err := deleteCompanion(ctx, cs, workload, routeCompanion(workload)); err != nil {
 		return nil, err
 	}
 	return markPublished(ctx, cs, workload, false)
@@ -195,4 +205,81 @@ func applyIngress(ctx context.Context, cs *cluster.ClientSet, ingress *networkin
 	existing.Annotations = ingress.Annotations
 	existing.Spec = ingress.Spec
 	return cs.K8sClient.Update(ctx, &existing)
+}
+
+// applyRoute creates the service's Gateway route: an Ingress to its OpenAI
+// Service, or for a service llm-d routes an HTTPRoute to its InferencePool,
+// so the Gateway asks the service's endpoint picker for the pod itself.
+func applyRoute(ctx context.Context, cs *cluster.ClientSet, workload *unstructured.Unstructured) error {
+	if !isRoutedByLLMD(workload) {
+		return applyIngress(ctx, cs, buildIngress(workload))
+	}
+	// The gateway names an Ingress and an HTTPRoute of one name as the same
+	// route, so nobody else's Ingress may have it either.
+	route := buildHTTPRoute(workload)
+	err := cs.K8sClient.Get(ctx, client.ObjectKeyFromObject(route), &networkingv1.Ingress{})
+	if err == nil {
+		return errIngressNameTaken
+	} else if !apierrors.IsNotFound(err) {
+		return err
+	}
+	if err := cs.K8sClient.Create(ctx, buildPlatformGateway()); err != nil && !apierrors.IsAlreadyExists(err) {
+		return err
+	}
+	err = cs.K8sClient.Create(ctx, route)
+	if !apierrors.IsAlreadyExists(err) {
+		return err
+	}
+	existing := &unstructured.Unstructured{}
+	existing.SetGroupVersionKind(httpRouteGVK)
+	if err := cs.K8sClient.Get(ctx, client.ObjectKeyFromObject(route), existing); err != nil {
+		return err
+	}
+	if existing.GetLabels()[serviceLabel] != workload.GetName() {
+		return &gatewayError{conflicting, "an HTTPRoute with the gateway route's name already exists"}
+	}
+	existing.Object["spec"] = route.Object["spec"]
+	return cs.K8sClient.Update(ctx, existing)
+}
+
+// buildHTTPRoute routes requests whose body names the service's model to the
+// service's InferencePool, the way buildIngress routes them to its Service.
+func buildHTTPRoute(workload *unstructured.Unstructured) *unstructured.Unstructured {
+	name := workload.GetName()
+	route := &unstructured.Unstructured{Object: map[string]any{
+		"spec": map[string]any{
+			"parentRefs": []any{map[string]any{"namespace": gatewayNamespace, "name": platformGatewayName}},
+			"rules": []any{map[string]any{
+				"matches": []any{map[string]any{
+					"path":    map[string]any{"type": "PathPrefix", "value": "/"},
+					"headers": []any{map[string]any{"type": "Exact", "name": modelHeader, "value": workload.GetAnnotations()[modelAnnotation]}},
+				}},
+				"backendRefs": []any{map[string]any{"group": inferencePoolGVK.Group, "kind": inferencePoolGVK.Kind, "name": name}},
+			}},
+		},
+	}}
+	route.SetGroupVersionKind(httpRouteGVK)
+	route.SetNamespace(workload.GetNamespace())
+	route.SetName(name + ingressSuffix)
+	route.SetLabels(serviceLabels(name))
+	return route
+}
+
+// buildPlatformGateway has Higress serve the HTTPRoutes of every namespace
+// on its HTTP port, next to the Ingresses it serves there.
+func buildPlatformGateway() *unstructured.Unstructured {
+	gateway := &unstructured.Unstructured{Object: map[string]any{
+		"spec": map[string]any{
+			"gatewayClassName": ingressClass,
+			"listeners": []any{map[string]any{
+				"name": "http", "port": int64(80), "protocol": "HTTP",
+				"allowedRoutes": map[string]any{"namespaces": map[string]any{"from": "All"}},
+			}},
+		},
+	}}
+	gateway.SetGroupVersionKind(gatewayGVK)
+	gateway.SetNamespace(gatewayNamespace)
+	gateway.SetName(platformGatewayName)
+	gateway.SetLabels(map[string]string{managedByLabel: managedByValue})
+	return gateway
 }
