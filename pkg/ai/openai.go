@@ -18,7 +18,7 @@ type openAIProvider struct {
 func (p *openAIProvider) Stream(
 	ctx context.Context,
 	request providerRequest,
-	sendEvent func(AgentEvent),
+	streamed func(blockType, text string),
 ) (AgentMessage, error) {
 	stream := p.client.Chat.Completions.NewStreaming(ctx, openai.ChatCompletionNewParams{
 		Model:    request.Model,
@@ -29,7 +29,7 @@ func (p *openAIProvider) Stream(
 		},
 		MaxCompletionTokens: openai.Int(int64(request.MaxTokens)),
 	})
-	return consumeOpenAIStreamingResponse(stream, sendEvent)
+	return consumeOpenAIStreamingResponse(stream, streamed)
 }
 
 func toOpenAIMessages(systemPrompt string, messages []AgentMessage) []openai.ChatCompletionMessageParamUnion {
@@ -92,7 +92,7 @@ func consumeOpenAIStreamingResponse(
 		Err() error
 		Close() error
 	},
-	sendEvent func(AgentEvent),
+	streamed func(blockType, text string),
 ) (AgentMessage, error) {
 	defer func() {
 		if err := stream.Close(); err != nil {
@@ -116,35 +116,29 @@ func consumeOpenAIStreamingResponse(
 
 			if delta.Content != "" {
 				contentBuilder.WriteString(delta.Content)
-				sendEvent(AgentEvent{Type: "message_delta", Data: MessageDeltaEvent{
-					BlockType: contentBlockText,
-					Content:   delta.Content,
-				}})
+				streamed(contentBlockText, delta.Content)
 			}
 			if delta.Refusal != "" {
 				refusalBuilder.WriteString(delta.Refusal)
 			}
 			if thinking := extractOpenAIThinkingDelta(delta); thinking != "" {
 				thinkingBuilder.WriteString(thinking)
-				sendEvent(AgentEvent{Type: "message_delta", Data: MessageDeltaEvent{
-					BlockType: contentBlockThinking,
-					Content:   thinking,
-				}})
+				streamed(contentBlockThinking, thinking)
 			}
 
-			for _, streamed := range delta.ToolCalls {
-				toolCall, exists := toolCallMap[streamed.Index]
+			for _, fragment := range delta.ToolCalls {
+				toolCall, exists := toolCallMap[fragment.Index]
 				if !exists {
-					toolCall = &ToolCall{Index: streamed.Index}
-					toolCallMap[streamed.Index] = toolCall
+					toolCall = &ToolCall{Index: fragment.Index}
+					toolCallMap[fragment.Index] = toolCall
 				}
-				if streamed.ID != "" {
-					toolCall.ID = streamed.ID
+				if fragment.ID != "" {
+					toolCall.ID = fragment.ID
 				}
-				if streamed.Function.Name != "" {
-					toolCall.Name = streamed.Function.Name
+				if fragment.Function.Name != "" {
+					toolCall.Name = fragment.Function.Name
 				}
-				toolCall.RawArguments += streamed.Function.Arguments
+				toolCall.RawArguments += fragment.Function.Arguments
 			}
 		}
 	}
@@ -155,10 +149,7 @@ func consumeOpenAIStreamingResponse(
 	content := contentBuilder.String()
 	if content == "" && refusalBuilder.Len() > 0 {
 		content = refusalBuilder.String()
-		sendEvent(AgentEvent{Type: "message_delta", Data: MessageDeltaEvent{
-			BlockType: contentBlockText,
-			Content:   content,
-		}})
+		streamed(contentBlockText, content)
 	}
 
 	toolCalls := make([]ToolCall, 0, len(toolCallMap))

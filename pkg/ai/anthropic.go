@@ -16,7 +16,7 @@ type anthropicProvider struct {
 func (p *anthropicProvider) Stream(
 	ctx context.Context,
 	request providerRequest,
-	sendEvent func(AgentEvent),
+	streamed func(blockType, text string),
 ) (AgentMessage, error) {
 	stream := p.client.Messages.NewStreaming(ctx, anthropic.MessageNewParams{
 		Model:     request.Model,
@@ -28,7 +28,7 @@ func (p *anthropicProvider) Stream(
 			OfAuto: &anthropic.ToolChoiceAutoParam{},
 		},
 	})
-	return consumeAnthropicStreamingResponse(stream, sendEvent)
+	return consumeAnthropicStreamingResponse(stream, streamed)
 }
 
 func toAnthropicMessages(messages []AgentMessage) []anthropic.MessageParam {
@@ -70,7 +70,7 @@ func consumeAnthropicStreamingResponse(
 		Err() error
 		Close() error
 	},
-	sendEvent func(AgentEvent),
+	streamed func(blockType, text string),
 ) (AgentMessage, error) {
 	defer func() {
 		if err := stream.Close(); err != nil {
@@ -87,25 +87,16 @@ func consumeAnthropicStreamingResponse(
 
 		if startEvent, ok := event.AsAny().(anthropic.ContentBlockStartEvent); ok {
 			if thinkingBlock, ok := startEvent.ContentBlock.AsAny().(anthropic.ThinkingBlock); ok && thinkingBlock.Thinking != "" {
-				sendEvent(AgentEvent{Type: "message_delta", Data: MessageDeltaEvent{
-					BlockType: contentBlockThinking,
-					Content:   thinkingBlock.Thinking,
-				}})
+				streamed(contentBlockThinking, thinkingBlock.Thinking)
 			}
 		}
 
 		if deltaEvent, ok := event.AsAny().(anthropic.ContentBlockDeltaEvent); ok {
 			if textDelta, ok := deltaEvent.Delta.AsAny().(anthropic.TextDelta); ok && textDelta.Text != "" {
-				sendEvent(AgentEvent{Type: "message_delta", Data: MessageDeltaEvent{
-					BlockType: contentBlockText,
-					Content:   textDelta.Text,
-				}})
+				streamed(contentBlockText, textDelta.Text)
 			}
 			if thinkingDelta, ok := deltaEvent.Delta.AsAny().(anthropic.ThinkingDelta); ok && thinkingDelta.Thinking != "" {
-				sendEvent(AgentEvent{Type: "message_delta", Data: MessageDeltaEvent{
-					BlockType: contentBlockThinking,
-					Content:   thinkingDelta.Thinking,
-				}})
+				streamed(contentBlockThinking, thinkingDelta.Thinking)
 			}
 		}
 	}

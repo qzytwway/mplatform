@@ -100,8 +100,11 @@ type providerRequest struct {
 	MaxTokens    int
 }
 
+// modelProvider is a language model the AI Assistant talks to. Stream asks it
+// for its next message and hands streamed each piece of text or thinking as
+// it arrives. The caller decides what the user's interface is told of them.
 type modelProvider interface {
-	Stream(context.Context, providerRequest, func(AgentEvent)) (AgentMessage, error)
+	Stream(ctx context.Context, request providerRequest, streamed func(blockType, text string)) (AgentMessage, error)
 }
 
 func (m AgentMessage) toolCalls() []ToolCall {
