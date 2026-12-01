@@ -151,18 +151,6 @@ func readGroupTemplate(template map[string]any) (groupSize int64, image string, 
 	return groupSize, image, gpuCount, vgpu
 }
 
-// pdRoleSpecs returns the spec of each DisaggregatedSet role by role name.
-func pdRoleSpecs(workload *unstructured.Unstructured) map[string]map[string]any {
-	specs := map[string]map[string]any{}
-	roles, _, _ := unstructured.NestedSlice(workload.Object, "spec", "roles")
-	for _, item := range roles {
-		role, _ := item.(map[string]any)
-		name, _, _ := unstructured.NestedString(role, "name")
-		specs[name], _, _ = unstructured.NestedMap(role, "spec")
-	}
-	return specs
-}
-
 // pdRoles counts ready prefill and decode replicas on the child
 // LeaderWorkerSets, of which a role has one per revision during a rollout.
 func pdRoles(ctx context.Context, cs *cluster.ClientSet, workload *unstructured.Unstructured, router *appsv1.Deployment) ([]serviceRole, error) {
