@@ -110,7 +110,7 @@ func TestOfferedToolsAreReadOnly(t *testing.T) {
 }
 
 func TestExecInPodNeedsConfirmationAndExecPermission(t *testing.T) {
-	if !MutationTools["exec_in_pod"] {
+	if execInPod, _ := findTool("exec_in_pod"); !execInPod.needsApproval {
 		t.Fatalf("exec_in_pod must wait for user confirmation")
 	}
 

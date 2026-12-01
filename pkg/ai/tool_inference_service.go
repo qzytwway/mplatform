@@ -13,9 +13,7 @@ import (
 	"time"
 
 	"github.com/qzytwway/mplatform/pkg/cluster"
-	pkgmodel "github.com/qzytwway/mplatform/pkg/model"
 	"github.com/qzytwway/mplatform/pkg/modelserving"
-	"github.com/qzytwway/mplatform/pkg/rbac"
 	"golang.org/x/sync/errgroup"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -29,22 +27,18 @@ const (
 	describeInferenceServiceTool = "describe_inference_service"
 )
 
-// adminOnlyTools read model serving, whose pages and APIs are admin-only.
-var adminOnlyTools = map[string]bool{
-	listInferenceServicesTool:    true,
-	describeInferenceServiceTool: true,
-	inferenceServiceGPUsTool:     true,
-	inferenceServiceMetricsTool:  true,
-}
-
-func inferenceServiceToolDefinitions() []agentToolDefinition {
-	return []agentToolDefinition{
-		{
+// inferenceServiceTools read model serving, whose pages and APIs are
+// admin-only.
+func inferenceServiceTools() []tool {
+	return []tool{
+		{agentToolDefinition: agentToolDefinition{
 			Name:        listInferenceServicesTool,
 			Description: "List the Inference Services (model serving) in the current cluster with their Model, Engine (vLLM or SGLang), Deployment Mode and each Role's desired and ready Replicas. Admin only.",
 			Properties:  map[string]any{},
-		},
-		{
+		}, adminOnly: true, prepare: withPermissions(nil, func(ctx context.Context, cs *cluster.ClientSet, _ map[string]interface{}) (string, bool) {
+			return executeListInferenceServices(ctx, cs)
+		})},
+		{agentToolDefinition: agentToolDefinition{
 			Name:        describeInferenceServiceTool,
 			Description: "Describe one Inference Service as its console detail page shows it: Model, Engine (vLLM or SGLang), Deployment Mode, each Role's desired and ready Replicas, its Pods (Leader pod / Worker pod), deployment settings, recent events of its Pods and of the workload objects that create them (keyed <kind>/<name>: LeaderWorkerSet, DisaggregatedSet, router Deployment, their StatefulSets and ReplicaSets, which report quota and admission failures such as FailedCreate when Pods are missing), and the error lines of the logs of Pods that are not ready or restarted (of the model downloader init container while a Pod is stuck initializing, otherwise of the Engine, or of each failing container of a router Pod with several, such as the llm-d Router's endpoint picker and Envoy proxy). eventsError says when events could not be read. Use this to diagnose why an Inference Service is unhealthy. Admin only.",
 			Properties: map[string]any{
@@ -52,18 +46,10 @@ func inferenceServiceToolDefinitions() []agentToolDefinition {
 				"name":      map[string]any{"type": "string", "description": "The name of the Inference Service."},
 			},
 			Required: []string{"namespace", "name"},
-		},
-		inferenceServiceGPUsToolDefinition(),
-		inferenceServiceMetricsToolDefinition(),
+		}, adminOnly: true, prepare: withPermissions(nil, executeDescribeInferenceService)},
+		{agentToolDefinition: inferenceServiceGPUsToolDefinition(), adminOnly: true, prepare: withPermissions(nil, executeInferenceServiceGPUs)},
+		{agentToolDefinition: inferenceServiceMetricsToolDefinition(), adminOnly: true, prepare: withPermissions(nil, executeInferenceServiceMetrics)},
 	}
-}
-
-// authorizeAdminOnlyTool applies RequireAdmin's rule to adminOnlyTools.
-func authorizeAdminOnlyTool(user pkgmodel.User, toolName string) (string, bool) {
-	if !adminOnlyTools[toolName] || rbac.UserHasRole(user, pkgmodel.DefaultAdminRole.Name) {
-		return "", false
-	}
-	return "Forbidden: inference services are admin-only, and user " + user.Key() + " is not an admin", true
 }
 
 // lookupInferenceService reads the inference service named in args as its
