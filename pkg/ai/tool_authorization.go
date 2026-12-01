@@ -102,10 +102,12 @@ func requiredToolPermissions(ctx context.Context, cs *cluster.ClientSet, toolNam
 			Verb:      string(common.VerbGet),
 			Namespace: common.AllNamespaces,
 		}}, nil
-	case listInferenceServicesTool, describeInferenceServiceTool, inferenceServiceGPUsTool, inferenceServiceMetricsTool:
-		// Admin only, which AuthorizeTool checks from adminOnlyTools.
-		return nil, nil
 	default:
+		// An admin-only tool needs nothing more than the admin check
+		// AuthorizeTool makes from the same list.
+		if adminOnlyTools[toolName] {
+			return nil, nil
+		}
 		return nil, errNoPermissionRule
 	}
 }
