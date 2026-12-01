@@ -288,7 +288,8 @@ test.describe('model serving', () => {
       expect(before.chart).toEqual({
         name: 'lws',
         version: 'v1.0.0',
-        image: 'registry.k8s.io/lws/lws:v1.0.0',
+        testedVersion: 'v1.0.0',
+        images: ['registry.k8s.io/lws/lws:v1.0.0'],
       })
 
       await expectJSON(await api.installLWS(), 201)

@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"github.com/gin-gonic/gin"
+	"github.com/qzytwway/mplatform/pkg/cluster"
 	chart "helm.sh/helm/v4/pkg/chart/v2"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -20,6 +21,11 @@ const (
 	hamiNamespace   = "kube-system"
 	// nvidiaRuntimeClass is the RuntimeClass the GPU Operator creates.
 	nvidiaRuntimeClass = "nvidia"
+)
+
+var (
+	hamiRelease = addonRelease{hamiChartName, hamiReleaseName, hamiNamespace}
+	hamiAddon   = addon{release: hamiRelease, title: "HAMi", values: hamiValues, admit: admitHAMi, inUse: vgpuNodesInUse}
 )
 
 // hamiChartStatus lists the images in a cluster of kubeVersion, which the
@@ -59,57 +65,31 @@ func hamiValues(loadedChart *chart.Chart) map[string]any {
 	}
 }
 
-func (h *Handler) InstallHAMi(c *gin.Context) {
-	cs, err := h.cm.GetClientSet(c.Param("cluster"))
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-		return
-	}
-	loadedChart, ok := loadComponentChart(c, hamiChartName)
-	if !ok {
-		return
-	}
+func (h *Handler) InstallHAMi(c *gin.Context) { h.install(c, hamiAddon) }
+
+// admitHAMi refuses a chart too old to keep to the nodes in vGPU mode, then a
+// cluster without the GPU Operator.
+func admitHAMi(_ context.Context, cs *cluster.ClientSet, loadedChart *chart.Chart) (int, error) {
 	// Older charts ignore devices.nvidia and register nvidia.com/gpu, which
 	// would take the pods of whole-GPU nodes to the HAMi scheduler.
 	if _, found, _ := unstructured.NestedFieldNoCopy(loadedChart.Values, "devices", "nvidia", "resourceCountName"); !found {
-		c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf("chart %s %s is too old: use a version configured under devices.nvidia", hamiChartName, loadedChart.Metadata.Version)})
-		return
+		return http.StatusBadRequest, fmt.Errorf("chart %s %s is too old: use a version configured under devices.nvidia", hamiChartName, loadedChart.Metadata.Version)
 	}
-	operator, err := releaseInstalled(cs, gpuOperatorNamespace, gpuOperatorReleaseName)
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-		return
-	}
-	if !operator {
-		c.JSON(http.StatusBadRequest, gin.H{"error": errGPUOperatorMissing.Error()})
-		return
-	}
-	installComponent(c, cs, loadedChart, hamiReleaseName, hamiNamespace, hamiValues(loadedChart), "HAMi installed")
+	// HAMi needs what whole-GPU mode needs: the GPU Operator.
+	return requireModeComponents(cs, gpuModeWhole)
 }
 
-func (h *Handler) UninstallHAMi(c *gin.Context) {
-	cs, err := h.cm.GetClientSet(c.Param("cluster"))
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-		return
-	}
-	installed, err := releaseInstalled(cs, hamiNamespace, hamiReleaseName)
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-		return
-	}
-	if !installed {
-		c.JSON(http.StatusNotFound, gin.H{"error": "HAMi is not installed by this platform"})
-		return
-	}
+func (h *Handler) UninstallHAMi(c *gin.Context) { h.uninstall(c, hamiAddon) }
+
+// vgpuNodesInUse keeps HAMi while nodes are in vGPU mode, whose GPUs only it
+// shares out.
+func vgpuNodesInUse(ctx context.Context, cs *cluster.ClientSet) (string, error) {
 	var nodes corev1.NodeList
-	if err := cs.K8sClient.List(c.Request.Context(), &nodes, client.MatchingLabels{gpuModeLabel: gpuModeVGPU}); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-		return
+	if err := cs.K8sClient.List(ctx, &nodes, client.MatchingLabels{gpuModeLabel: gpuModeVGPU}); err != nil {
+		return "", err
 	}
 	if len(nodes.Items) > 0 {
-		c.JSON(http.StatusConflict, gin.H{"error": "switch the nodes in vGPU mode back to whole-GPU mode first"})
-		return
+		return "switch the nodes in vGPU mode back to whole-GPU mode first", nil
 	}
-	uninstallComponent(c, cs, hamiReleaseName, hamiNamespace, "HAMi uninstalled")
+	return "", nil
 }

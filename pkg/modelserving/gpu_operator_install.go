@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"github.com/gin-gonic/gin"
+	"github.com/qzytwway/mplatform/pkg/cluster"
 	chart "helm.sh/helm/v4/pkg/chart/v2"
 )
 
@@ -15,6 +16,13 @@ const (
 	gpuOperatorChartName   = "gpu-operator"
 	gpuOperatorReleaseName = "gpu-operator"
 	gpuOperatorNamespace   = "gpu-operator"
+)
+
+var (
+	gpuOperatorRelease = addonRelease{gpuOperatorChartName, gpuOperatorReleaseName, gpuOperatorNamespace}
+	// gpuOperatorAddon takes its values from the install request: see
+	// InstallGPUOperator.
+	gpuOperatorAddon = addon{release: gpuOperatorRelease, title: "GPU Operator", noun: "the GPU Operator", inUse: gpuOperatorInUse}
 )
 
 type installGPUOperatorRequest struct {
@@ -46,45 +54,22 @@ func (h *Handler) InstallGPUOperator(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
-	loadedChart, ok := loadComponentChart(c, gpuOperatorChartName)
-	if !ok {
-		return
-	}
-	installComponent(c, cs, loadedChart, gpuOperatorReleaseName, gpuOperatorNamespace, gpuOperatorValues(req.DriverPreinstalled), "GPU Operator installed")
+	operator := gpuOperatorAddon
+	operator.values = func(*chart.Chart) map[string]any { return gpuOperatorValues(req.DriverPreinstalled) }
+	installAddon(c, cs, operator)
 }
 
-func (h *Handler) UninstallGPUOperator(c *gin.Context) {
-	cs, err := h.cm.GetClientSet(c.Param("cluster"))
+func (h *Handler) UninstallGPUOperator(c *gin.Context) { h.uninstall(c, gpuOperatorAddon) }
+
+// gpuOperatorInUse keeps the GPU Operator while HAMi runs on its driver and
+// toolkit or inference services on its GPUs.
+func gpuOperatorInUse(ctx context.Context, cs *cluster.ClientSet) (string, error) {
+	hami, err := hamiRelease.installed(cs)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-		return
-	}
-	installed, err := releaseInstalled(cs, gpuOperatorNamespace, gpuOperatorReleaseName)
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-		return
-	}
-	if !installed {
-		c.JSON(http.StatusNotFound, gin.H{"error": "the GPU Operator is not installed by this platform"})
-		return
-	}
-	hami, err := releaseInstalled(cs, hamiNamespace, hamiReleaseName)
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-		return
+		return "", err
 	}
 	if hami {
-		c.JSON(http.StatusConflict, gin.H{"error": "uninstall HAMi first"})
-		return
+		return "uninstall HAMi first", nil
 	}
-	services, err := ListInferenceServices(c.Request.Context(), cs)
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-		return
-	}
-	if len(services) > 0 {
-		c.JSON(http.StatusConflict, gin.H{"error": "delete the inference services in this cluster first"})
-		return
-	}
-	uninstallComponent(c, cs, gpuOperatorReleaseName, gpuOperatorNamespace, "GPU Operator uninstalled")
+	return inferenceServicesInUse(ctx, cs)
 }

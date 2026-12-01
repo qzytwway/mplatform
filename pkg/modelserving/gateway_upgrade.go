@@ -13,7 +13,6 @@ import (
 	"github.com/qzytwway/mplatform/pkg/model"
 	"gorm.io/gorm"
 	releasecommon "helm.sh/helm/v4/pkg/release/common"
-	"helm.sh/helm/v4/pkg/storage/driver"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/klog/v2"
@@ -24,14 +23,8 @@ import (
 // the platform installs it with now, such as Redis and its password, or the
 // gateway has no key to administer quotas with yet.
 func gatewayUpgradeRequired(ctx context.Context, cs *cluster.ClientSet, gateway *model.ModelGateway) (bool, error) {
-	cfg, err := helmutil.NewActionConfig(cs.K8sClient.Configuration, gatewayNamespace)
-	if err != nil {
-		return false, err
-	}
-	rel, err := helmutil.GetRelease(cfg, gatewayReleaseName)
-	if errors.Is(err, driver.ErrReleaseNotFound) {
-		return false, nil
-	} else if err != nil {
+	rel, err := gatewayRelease.find(cs)
+	if err != nil || rel == nil {
 		return false, err
 	}
 	// A failed upgrade leaves its values in the release without applying them.
@@ -123,11 +116,11 @@ func (h *Handler) UpgradeGateway(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
-	cfg, err := helmutil.NewActionConfig(cs.K8sClient.Configuration, gatewayNamespace)
+	cfg, err := newActionConfig(cs.K8sClient.Configuration, gatewayNamespace)
 	if err == nil {
 		err = helmutil.UpgradePlatformRelease(ctx, cfg, cs.Name, c.MustGet("user").(model.User).ID, gatewayReleaseName, loadedChart, gatewayValues(&upgraded, metrics, storageClass), helmutil.UpgradeReleaseOptions{
 			Namespace:   gatewayNamespace,
-			Timeout:     lwsActionTimeout,
+			Timeout:     addonActionTimeout,
 			Description: "Upgraded by MPlatform model serving",
 		})
 	}
