@@ -205,17 +205,6 @@ func syncInstalledGateway(ctx context.Context, cs *cluster.ClientSet) error {
 	return syncGateway(ctx, cs)
 }
 
-// syncGatewayIfInstalled applies a saved change to the cluster's gateway. It
-// writes the error response and returns false on failure.
-func syncGatewayIfInstalled(c *gin.Context, cs *cluster.ClientSet) bool {
-	if err := syncInstalledGateway(c.Request.Context(), cs); err != nil {
-		klog.Errorf("Failed to sync model gateway in cluster %s: %v", cs.Name, err)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "the change was saved, but syncing it to the gateway failed; resync the gateway: " + err.Error()})
-		return false
-	}
-	return true
-}
-
 // SyncGateway regenerates the gateway configuration on demand, to recover
 // from a sync that failed after a change was saved.
 func (h *Handler) SyncGateway(c *gin.Context) {

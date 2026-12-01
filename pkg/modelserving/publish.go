@@ -8,7 +8,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/qzytwway/mplatform/pkg/cluster"
-	"gorm.io/gorm"
+	"github.com/qzytwway/mplatform/pkg/model"
 	networkingv1 "k8s.io/api/networking/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -74,25 +74,9 @@ func (h *Handler) PublishService(c *gin.Context) {
 		return
 	}
 	ctx := c.Request.Context()
-	if status, err := checkPublishable(ctx, cs, workload, *req.Published); err != nil {
-		c.JSON(status, gin.H{"error": err.Error()})
-		return
-	}
-	change := unpublishService
-	if *req.Published {
-		change = publishService
-	}
-	updated, err := change(ctx, cs, workload)
-	recordHistory(c, cs, crd, "update", workload, updated, err)
-	if errors.Is(err, errIngressNameTaken) {
-		c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
-		return
-	} else if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-		return
-	}
-	// Publishing has synced already, as part of what it rolls back on failure.
-	if !*req.Published && !syncGatewayIfInstalled(c, cs) {
+	updated, err := clusterGateway{cs}.setPublished(ctx, c.MustGet("user").(model.User).ID, crd, workload, *req.Published)
+	if err != nil {
+		writeGatewayError(c, err)
 		return
 	}
 	service, err := describeWorkload(ctx, cs, updated)
@@ -101,31 +85,6 @@ func (h *Handler) PublishService(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, service)
-}
-
-// checkPublishable returns the response status and error when a service
-// cannot be published: no gateway, or its model is already routed elsewhere.
-func checkPublishable(ctx context.Context, cs *cluster.ClientSet, workload *unstructured.Unstructured, publish bool) (int, error) {
-	if !publish {
-		return http.StatusOK, nil
-	}
-	if _, err := loadGateway(cs.Name); errors.Is(err, gorm.ErrRecordNotFound) {
-		return http.StatusBadRequest, fmt.Errorf("install the gateway in this cluster first")
-	} else if err != nil {
-		return http.StatusInternalServerError, err
-	}
-	published, err := listPublished(ctx, cs)
-	if err != nil {
-		return http.StatusInternalServerError, err
-	}
-	modelName := workload.GetAnnotations()[modelAnnotation]
-	for _, other := range published {
-		sameService := other.Namespace == workload.GetNamespace() && other.Name == workload.GetName()
-		if other.Model == modelName && !sameService {
-			return http.StatusConflict, fmt.Errorf("model %s is already published by service %s/%s", modelName, other.Namespace, other.Name)
-		}
-	}
-	return http.StatusOK, nil
 }
 
 // publishService creates the service's gateway route, marks the workload and

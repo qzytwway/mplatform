@@ -581,8 +581,11 @@ func (h *Handler) DeleteService(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
-	if isPublished(workload) && !syncGatewayIfInstalled(c, cs) {
-		return
+	if isPublished(workload) {
+		if err := (clusterGateway{cs}).sync(c.Request.Context()); err != nil {
+			writeGatewayError(c, err)
+			return
+		}
 	}
 	c.JSON(http.StatusOK, gin.H{"message": "inference service deleted"})
 }

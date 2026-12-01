@@ -12,6 +12,11 @@ import (
 // recordHistory audits a change to a service's workload under its CRD name,
 // like the custom resource handler does. prev or curr may be nil.
 func recordHistory(c *gin.Context, cs *cluster.ClientSet, crd, opType string, prev, curr *unstructured.Unstructured, opErr error) {
+	recordHistoryAs(c.MustGet("user").(model.User).ID, cs, crd, opType, prev, curr, opErr)
+}
+
+// recordHistoryAs is recordHistory for a change made outside a handler.
+func recordHistoryAs(operator uint, cs *cluster.ClientSet, crd, opType string, prev, curr *unstructured.Unstructured, opErr error) {
 	named := curr
 	if named == nil {
 		named = prev
@@ -25,7 +30,7 @@ func recordHistory(c *gin.Context, cs *cluster.ClientSet, crd, opType string, pr
 		ResourceYAML:  workloadYAML(curr),
 		PreviousYAML:  workloadYAML(prev),
 		Success:       opErr == nil,
-		OperatorID:    c.MustGet("user").(model.User).ID,
+		OperatorID:    operator,
 	}
 	if opErr != nil {
 		history.ErrorMessage = opErr.Error()
