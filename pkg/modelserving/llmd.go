@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/qzytwway/mplatform/pkg/cluster"
@@ -116,10 +117,8 @@ func parseRouting(req serviceRequest) (serviceRequest, error) {
 	default:
 		return req, fmt.Errorf("routing must be empty or %s", routingLLMD)
 	}
-	// The routing proxy sends each prefill to the address a request header
-	// names. In the node network anyone who reaches the node could use it.
-	if req.Mode == modePD && req.RDMA != nil && req.RDMA.Mode == rdmaModeHost {
-		return req, fmt.Errorf("%s routing of %s services cannot use the %s RDMA mode; use %s", routingLLMD, modePD, rdmaModeHost, rdmaModeDevicePlugin)
+	if req.Mode == modePD && req.RDMA != nil && !slices.Contains(modeRules[modePD].RDMAModes, req.RDMA.Mode) {
+		return req, fmt.Errorf("%s routing of %s services cannot use the %s RDMA mode; use %s", routingLLMD, modePD, req.RDMA.Mode, orList(modeRules[modePD].RDMAModes))
 	}
 	body := llmdRequest{}
 	if req.LLMD != nil {

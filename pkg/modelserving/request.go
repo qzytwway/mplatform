@@ -30,6 +30,34 @@ const (
 	minGPUMemoryFraction = 0.05
 )
 
+// modeRule holds what a Deployment Mode allows. Requests are checked against
+// it, and the service options carry it so the form offers the same.
+type modeRule struct {
+	// ChatOnly keeps the mode to chat Models.
+	ChatOnly bool `json:"chatOnly"`
+	// RDMAModes are the RDMA modes a service may use; none means the mode
+	// has no RDMA, and a request that names one has it dropped.
+	RDMAModes []string `json:"rdmaModes"`
+	// The least nodes of a Replica and GPUs of each node. PD roles size their
+	// own groups, so they are 0 there.
+	MinGroupSize int32 `json:"minGroupSize"`
+	MinGPUCount  int64 `json:"minGPUCount"`
+}
+
+var modeRules = map[string]modeRule{
+	// A single node needs no RDMA between pods.
+	modeSingle: {RDMAModes: []string{}, MinGroupSize: 1},
+	modeMulti:  {ChatOnly: true, RDMAModes: []string{rdmaModeDevicePlugin, rdmaModeHost}, MinGroupSize: 2, MinGPUCount: 1},
+	// The llm-d Router routes every PD service. Its routing proxy sends each
+	// prefill to the address a request header names; in the node network
+	// anyone who reaches the node could use it.
+	modePD: {ChatOnly: true, RDMAModes: []string{rdmaModeDevicePlugin}},
+}
+
+// llmdChatOnly keeps llm-d routing to chat Models: the endpoint picker is
+// configured to score chat and completion requests.
+const llmdChatOnly = true
+
 type serviceRequest struct {
 	Name      string     `json:"name"`
 	Namespace string     `json:"namespace"`
@@ -130,11 +158,14 @@ type scaleRequest struct {
 // against, which the service forms offer and enforce.
 func (h *Handler) ListServiceOptions(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{
-		"engines":           engines,
-		"maxNameLength":     maxServiceNameLength,
-		"maxPDNameLength":   maxPDServiceNameLength,
-		"maxPDRoleReplicas": maxPDRoleReplicas,
-		"llmd":              llmdDefaults,
+		"engines":              engines,
+		"maxNameLength":        maxServiceNameLength,
+		"maxPDNameLength":      maxPDServiceNameLength,
+		"maxPDRoleReplicas":    maxPDRoleReplicas,
+		"llmd":                 llmdDefaults,
+		"modes":                modeRules,
+		"llmdChatOnly":         llmdChatOnly,
+		"minGPUMemoryFraction": minGPUMemoryFraction,
 	})
 }
 
@@ -269,17 +300,17 @@ func parseServiceMode(req serviceRequest) (serviceRequest, error) {
 	switch req.Mode {
 	case modeSingle:
 		req.GroupSize = 1
-		// A single node needs no RDMA between pods.
 		req.RDMA = nil
 		if req.NodeName != "" && len(validation.IsDNS1123Subdomain(req.NodeName)) > 0 {
 			return req, fmt.Errorf("nodeName must be a valid node name")
 		}
 	case modeMulti:
-		if req.GroupSize < 2 {
-			return req, fmt.Errorf("groupSize must be at least 2 in %s mode", modeMulti)
+		rule := modeRules[modeMulti]
+		if req.GroupSize < rule.MinGroupSize {
+			return req, fmt.Errorf("groupSize must be at least %d in %s mode", rule.MinGroupSize, modeMulti)
 		}
-		if req.GPUCount < 1 {
-			return req, fmt.Errorf("gpuCount must be at least 1 in %s mode", modeMulti)
+		if req.GPUCount < rule.MinGPUCount {
+			return req, fmt.Errorf("gpuCount must be at least %d in %s mode", rule.MinGPUCount, modeMulti)
 		}
 	case modePD:
 		return parsePDRequest(req)
@@ -533,14 +564,13 @@ func validateVGPU(req *serviceRequest) error {
 // validateModelMode rejects models the requested mode or parsers cannot
 // serve: embedding models neither call tools nor reason.
 func validateModelMode(req *serviceRequest, served *model.ServedModel) error {
-	if req.Mode != modeSingle && served.Type != modelTypeChat {
+	if modeRules[req.Mode].ChatOnly && served.Type != modelTypeChat {
 		return fmt.Errorf("%s mode only supports %s models", req.Mode, modelTypeChat)
 	}
 	if served.Type == modelTypeEmbedding && (req.ToolCallParser != "" || req.ReasoningParser != "") {
 		return fmt.Errorf("toolCallParser and reasoningParser do not apply to %s models", modelTypeEmbedding)
 	}
-	// The endpoint picker is configured to score chat and completion requests.
-	if req.routedByLLMD() && served.Type != modelTypeChat {
+	if llmdChatOnly && req.routedByLLMD() && served.Type != modelTypeChat {
 		return fmt.Errorf("%s routing only supports %s models", routingLLMD, modelTypeChat)
 	}
 	return nil
