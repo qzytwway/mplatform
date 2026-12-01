@@ -17,6 +17,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	networkingv1 "k8s.io/api/networking/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
@@ -69,6 +70,15 @@ func (s *quotaAdminServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	default:
 		http.NotFound(w, r)
 	}
+}
+
+// quota returns what the caller has left, and whether it was ever given a
+// quota.
+func (s *quotaAdminServer) quota(caller string) (int64, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	tokens, ok := s.quotas[caller]
+	return tokens, ok
 }
 
 func (s *quotaAdminServer) setFail(fail bool) {
@@ -160,17 +170,19 @@ func servedModel(name, modelName string, published bool) []client.Object {
 	return []client.Object{&workload, buildIngress(&workload)}
 }
 
-func getWorkload(t *testing.T, cs *cluster.ClientSet, name string) *unstructured.Unstructured {
+// qwenWorkload reads the workload of the service "qwen".
+func qwenWorkload(t *testing.T, cs *cluster.ClientSet) *unstructured.Unstructured {
 	t.Helper()
 	workload := &unstructured.Unstructured{}
 	workload.SetGroupVersionKind(lwsGVK)
-	require.NoError(t, cs.K8sClient.Get(context.Background(), client.ObjectKey{Namespace: "default", Name: name}, workload))
+	require.NoError(t, cs.K8sClient.Get(context.Background(), client.ObjectKey{Namespace: "default", Name: "qwen"}, workload))
 	return workload
 }
 
-func hasRoute(t *testing.T, cs *cluster.ClientSet, name string) bool {
+// qwenHasRoute tells whether the service "qwen" has its gateway route.
+func qwenHasRoute(t *testing.T, cs *cluster.ClientSet) bool {
 	t.Helper()
-	err := cs.K8sClient.Get(context.Background(), client.ObjectKey{Namespace: "default", Name: name + "-gateway"}, &networkingv1.Ingress{})
+	err := cs.K8sClient.Get(context.Background(), client.ObjectKey{Namespace: "default", Name: "qwen-gateway"}, &networkingv1.Ingress{})
 	require.NoError(t, client.IgnoreNotFound(err))
 	return err == nil
 }
@@ -225,6 +237,22 @@ func TestCreateCallerIsSavedWhenTheSyncFails(t *testing.T) {
 
 	assert.Equal(t, http.StatusInternalServerError, code, body)
 	assert.Equal(t, notSyncedPrefix+"failed to apply gateway plugin model-router: plugins are down", responseError(t, body))
+	assert.Equal(t, []string{"team-a"}, callerNames(t))
+}
+
+// A sync also applies the quota administration route. When that name is
+// taken the sync has failed like any other: the taken name is not the
+// caller's conflict.
+func TestCreateCallerIsSavedWhenTheQuotaRouteNameIsTaken(t *testing.T) {
+	foreign := &networkingv1.Ingress{ObjectMeta: metav1.ObjectMeta{
+		Namespace: "higress-system", Name: "mplatform-quota-admin", Labels: map[string]string{serviceLabel: "someone-else"},
+	}}
+	cs, _ := setupGateway(t, testQuotaKey, interceptor.Funcs{}, foreign)
+
+	code, body := callAddon(t, cs, http.MethodPost, callersRoute, `{"name":"team-a"}`, (*Handler).CreateCaller)
+
+	assert.Equal(t, http.StatusInternalServerError, code, body)
+	assert.Equal(t, notSyncedPrefix+"failed to apply the quota administration route: an Ingress with the gateway route's name already exists", responseError(t, body))
 	assert.Equal(t, []string{"team-a"}, callerNames(t))
 }
 
@@ -368,7 +396,7 @@ func TestPublishServiceRefusesBeforeChangingAnything(t *testing.T) {
 
 		assertResponse(t, http.StatusConflict, `{"error":"model qwen-7b is already published by service default/qwen-old"}`, code, body)
 		assert.Empty(t, historyResults(t))
-		assert.False(t, hasRoute(t, cs, "qwen"))
+		assert.False(t, qwenHasRoute(t, cs))
 	})
 }
 
@@ -378,8 +406,8 @@ func TestPublishServiceTakesTheRouteDownWhenTheSyncFails(t *testing.T) {
 	code, body := callRoute(t, cs, http.MethodPut, publishRoute, "/clusters/test/services/default/qwen/publish", `{"published":true}`, (*Handler).PublishService)
 
 	assertResponse(t, http.StatusInternalServerError, `{"error":"the service was not published: failed to apply gateway plugin model-router: plugins are down"}`, code, body)
-	assert.False(t, hasRoute(t, cs, "qwen"))
-	assert.NotContains(t, getWorkload(t, cs, "qwen").GetAnnotations(), "model-serving.mplatform.io/published")
+	assert.False(t, qwenHasRoute(t, cs))
+	assert.NotContains(t, qwenWorkload(t, cs).GetAnnotations(), "model-serving.mplatform.io/published")
 	assert.Equal(t, []bool{false}, historyResults(t))
 }
 
@@ -390,8 +418,8 @@ func TestUnpublishServiceIsSavedWhenTheSyncFails(t *testing.T) {
 
 	assert.Equal(t, http.StatusInternalServerError, code, body)
 	assert.Equal(t, notSyncedPrefix+"failed to apply gateway plugin model-router: plugins are down", responseError(t, body))
-	assert.False(t, hasRoute(t, cs, "qwen"))
-	assert.NotContains(t, getWorkload(t, cs, "qwen").GetAnnotations(), "model-serving.mplatform.io/published")
+	assert.False(t, qwenHasRoute(t, cs))
+	assert.NotContains(t, qwenWorkload(t, cs).GetAnnotations(), "model-serving.mplatform.io/published")
 	assert.Equal(t, []bool{true}, historyResults(t))
 }
 
