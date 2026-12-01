@@ -3,6 +3,7 @@ import type {
   Engine,
   ModelServingStatus,
   ModelType,
+  ServiceOptions,
 } from '@/lib/api/model-serving'
 
 import type { ServiceModeValues } from './service-form'
@@ -39,14 +40,19 @@ export function parallelism(
   return { tp: gpus * nodes, pp: 1 }
 }
 
+// Nothing is ruled out before a Model is chosen.
+const isNotChat = (modelType: ModelType | undefined) =>
+  modelType !== undefined && modelType !== 'chat'
+
 // Returns the i18n key explaining why llm-d routing cannot be selected.
 export function routingBlocker(
   modelType: ModelType | undefined,
-  status: ModelServingStatus | undefined
+  status: ModelServingStatus | undefined,
+  options: Pick<ServiceOptions, 'llmdChatOnly'>
 ): string | undefined {
   if (!status?.inferencePool)
     return 'modelServing.services.routingBlockers.noInferencePool'
-  if (modelType === 'embedding')
+  if (options.llmdChatOnly && isNotChat(modelType))
     return 'modelServing.services.modeBlockers.chatOnly'
   return undefined
 }
@@ -55,15 +61,15 @@ export function routingBlocker(
 export function modeBlocker(
   mode: DeploymentMode,
   modelType: ModelType | undefined,
-  status: ModelServingStatus | undefined
+  status: ModelServingStatus | undefined,
+  options: Pick<ServiceOptions, 'modes'>
 ): string | undefined {
-  if (mode === 'single') return undefined
   if (mode === 'pd' && !status?.disaggregatedSet)
     return 'modelServing.services.modeBlockers.pdNotInstalled'
   // The llm-d Router routes every PD service.
   if (mode === 'pd' && !status?.inferencePool)
     return 'modelServing.services.modeBlockers.pdNeedsLLMD'
-  if (modelType === 'embedding')
+  if (options.modes[mode].chatOnly && isNotChat(modelType))
     return 'modelServing.services.modeBlockers.chatOnly'
   return undefined
 }

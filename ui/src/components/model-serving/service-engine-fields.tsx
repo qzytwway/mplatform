@@ -27,6 +27,8 @@ interface ServiceEngineFieldsProps {
   modelType: ModelType | undefined
   gpuCount: string
   modeValues: ServiceModeValues
+  // The least share of each GPU's memory an Engine starts with.
+  minGPUMemoryFraction: number
   values: EngineValues
   onValuesChange: (patch: Partial<EngineValues>) => void
 }
@@ -40,6 +42,7 @@ export function ServiceEngineFields({
   modelType,
   gpuCount,
   modeValues,
+  minGPUMemoryFraction,
   values,
   onValuesChange,
 }: ServiceEngineFieldsProps) {
@@ -151,7 +154,7 @@ export function ServiceEngineFields({
         <Input
           id="inference-gpu-memory-fraction"
           type="number"
-          min={0.05}
+          min={minGPUMemoryFraction}
           max={1}
           step={0.01}
           value={values.gpuMemoryFraction}

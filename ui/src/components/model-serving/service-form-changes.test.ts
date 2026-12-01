@@ -1,4 +1,4 @@
-import { SGLANG_ENGINE, VLLM_ENGINE } from '@/test/engines'
+import { SERVICE_OPTIONS, SGLANG_ENGINE, VLLM_ENGINE } from '@/test/engines'
 import { describe, expect, it } from 'vitest'
 
 import type { ModelServingStatus } from '@/lib/api/model-serving'
@@ -11,8 +11,8 @@ import {
   changeModel,
   changeNetwork,
   isIncomplete,
-  llmdOnHostNetwork,
   pdRolesNeedOneImage,
+  rdmaModeNotAllowed,
 } from './service-form-changes'
 
 const STATUS: ModelServingStatus = {
@@ -188,7 +188,14 @@ describe('changeModel', () => {
       toolCallParser: 'qwen25',
     })
 
-    const next = changeModel(values, SGLANG_ENGINE, '7', 'chat', STATUS)
+    const next = changeModel(
+      values,
+      SGLANG_ENGINE,
+      '7',
+      'chat',
+      STATUS,
+      SERVICE_OPTIONS
+    )
 
     expect(next.modelId).toBe('7')
     expect(next.mode).toBe('pd')
@@ -205,7 +212,14 @@ describe('changeModel', () => {
       reasoningParser: 'qwen3',
     })
 
-    const next = changeModel(values, VLLM_ENGINE, '7', 'embedding', STATUS)
+    const next = changeModel(
+      values,
+      VLLM_ENGINE,
+      '7',
+      'embedding',
+      STATUS,
+      SERVICE_OPTIONS
+    )
 
     expect(next.mode).toBe('single')
     expect(next.image).toBe('vllm/vllm-openai:latest')
@@ -217,7 +231,14 @@ describe('changeModel', () => {
   it('falls back from multi-node keeping an image that was edited', () => {
     const values = vllm({ mode: 'multi', image: 'my/vllm:dev' })
 
-    const next = changeModel(values, VLLM_ENGINE, '7', 'embedding', STATUS)
+    const next = changeModel(
+      values,
+      VLLM_ENGINE,
+      '7',
+      'embedding',
+      STATUS,
+      SERVICE_OPTIONS
+    )
 
     expect(next.mode).toBe('single')
     expect(next.image).toBe('my/vllm:dev')
@@ -226,10 +247,17 @@ describe('changeModel', () => {
   it('falls back from PD in a cluster that cannot run it', () => {
     const values = sglang({ mode: 'pd' })
 
-    const next = changeModel(values, SGLANG_ENGINE, '7', 'chat', {
-      ...STATUS,
-      disaggregatedSet: false,
-    })
+    const next = changeModel(
+      values,
+      SGLANG_ENGINE,
+      '7',
+      'chat',
+      {
+        ...STATUS,
+        disaggregatedSet: false,
+      },
+      SERVICE_OPTIONS
+    )
 
     expect(next.mode).toBe('single')
   })
@@ -237,10 +265,17 @@ describe('changeModel', () => {
   it('falls back from llm-d routing without its InferencePool', () => {
     const values = sglang({ routing: 'llm-d' })
 
-    const next = changeModel(values, SGLANG_ENGINE, '7', 'chat', {
-      ...STATUS,
-      inferencePool: false,
-    })
+    const next = changeModel(
+      values,
+      SGLANG_ENGINE,
+      '7',
+      'chat',
+      {
+        ...STATUS,
+        inferencePool: false,
+      },
+      SERVICE_OPTIONS
+    )
 
     expect(next.routing).toBe('default')
   })
@@ -274,9 +309,13 @@ describe('what keeps the form from being submitted', () => {
   })
 
   it('is nothing once a Model and a namespace are chosen', () => {
-    expect(isIncomplete(complete(), VLLM_ENGINE)).toBe(false)
-    expect(isIncomplete(complete({ modelId: '' }), VLLM_ENGINE)).toBe(true)
-    expect(isIncomplete(complete({ namespace: '' }), VLLM_ENGINE)).toBe(true)
+    expect(isIncomplete(complete(), VLLM_ENGINE, SERVICE_OPTIONS)).toBe(false)
+    expect(
+      isIncomplete(complete({ modelId: '' }), VLLM_ENGINE, SERVICE_OPTIONS)
+    ).toBe(true)
+    expect(
+      isIncomplete(complete({ namespace: '' }), VLLM_ENGINE, SERVICE_OPTIONS)
+    ).toBe(true)
   })
 
   it('is PD roles on different images with an Engine that needs one', () => {
@@ -293,7 +332,7 @@ describe('what keeps the form from being submitted', () => {
 
     expect(pdRolesNeedOneImage(pd, VLLM_ENGINE)).toBe(true)
     expect(pdRolesNeedOneImage(decodeOnly, VLLM_ENGINE)).toBe(true)
-    expect(isIncomplete(pd, VLLM_ENGINE)).toBe(true)
+    expect(isIncomplete(pd, VLLM_ENGINE, SERVICE_OPTIONS)).toBe(true)
     expect(pdRolesNeedOneImage(pd, SGLANG_ENGINE)).toBe(false)
     expect(pdRolesNeedOneImage(withPrefillImage(complete()), VLLM_ENGINE)).toBe(
       false
@@ -304,9 +343,29 @@ describe('what keeps the form from being submitted', () => {
     const base = complete({ mode: 'pd' })
     const onHost = { ...base, networkValues: withRDMA(base, 'host') }
 
-    expect(llmdOnHostNetwork(onHost)).toBe(true)
-    expect(isIncomplete(onHost, SGLANG_ENGINE)).toBe(true)
-    expect(llmdOnHostNetwork(base)).toBe(false)
-    expect(llmdOnHostNetwork({ ...onHost, mode: 'multi' })).toBe(false)
+    expect(rdmaModeNotAllowed(onHost, SERVICE_OPTIONS)).toBe(true)
+    expect(isIncomplete(onHost, SGLANG_ENGINE, SERVICE_OPTIONS)).toBe(true)
+    expect(rdmaModeNotAllowed(base, SERVICE_OPTIONS)).toBe(false)
+    expect(
+      rdmaModeNotAllowed({ ...onHost, mode: 'multi' }, SERVICE_OPTIONS)
+    ).toBe(false)
+  })
+
+  it('follows the RDMA modes the service options allow a mode', () => {
+    const base = complete({ mode: 'pd' })
+    const onHost = { ...base, networkValues: withRDMA(base, 'host') }
+    const hostAllowed = {
+      ...SERVICE_OPTIONS,
+      modes: {
+        ...SERVICE_OPTIONS.modes,
+        pd: {
+          ...SERVICE_OPTIONS.modes.pd,
+          rdmaModes: ['device-plugin', 'host'],
+        },
+      },
+    }
+
+    expect(rdmaModeNotAllowed(onHost, hostAllowed)).toBe(false)
+    expect(isIncomplete(onHost, SGLANG_ENGINE, hostAllowed)).toBe(false)
   })
 })

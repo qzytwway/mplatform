@@ -58,7 +58,7 @@ import {
   changeModel,
   changeNetwork,
   isIncomplete,
-  llmdOnHostNetwork,
+  rdmaModeNotAllowed,
 } from './service-form-changes'
 import { ServiceModeFields } from './service-mode-fields'
 import { modeBlocker, routingBlocker } from './service-modes'
@@ -126,7 +126,7 @@ export function ServiceConfigForm({
       ? t('modelServing.services.vgpuCount')
       : t('modelServing.services.gpuCount')
 
-  const hostNetworkConflict = llmdOnHostNetwork(values)
+  const hostNetworkConflict = rdmaModeNotAllowed(values, options)
   const detailPath = MODEL_SERVING_PATHS.service(values.namespace, values.name)
 
   const save = async () => {
@@ -248,7 +248,14 @@ export function ServiceConfigForm({
                 value={values.modelId}
                 onValueChange={(id) =>
                   change((current, engine) =>
-                    changeModel(current, engine, id, modelTypeOf(id), status)
+                    changeModel(
+                      current,
+                      engine,
+                      id,
+                      modelTypeOf(id),
+                      status,
+                      options
+                    )
                   )
                 }
                 disabled={editing}
@@ -320,8 +327,8 @@ export function ServiceConfigForm({
               }
               blockers={{
                 single: undefined,
-                multi: modeBlocker('multi', modelType, status),
-                pd: modeBlocker('pd', modelType, status),
+                multi: modeBlocker('multi', modelType, status, options),
+                pd: modeBlocker('pd', modelType, status, options),
               }}
               engine={engine}
               options={options}
@@ -347,7 +354,7 @@ export function ServiceConfigForm({
                 images={values.llmd}
                 onImagesChange={(llmd) => set({ llmd })}
                 defaults={options.llmd}
-                blocker={routingBlocker(modelType, status)}
+                blocker={routingBlocker(modelType, status, options)}
                 hostNetworkConflict={hostNetworkConflict}
                 editing={editing}
               />
@@ -393,7 +400,10 @@ export function ServiceConfigForm({
                   <Input
                     id="inference-gpu-count"
                     type="number"
-                    min={gpuType === 'vgpu' ? 1 : 0}
+                    min={Math.max(
+                      options.modes[mode].minGPUCount,
+                      gpuType === 'vgpu' ? 1 : 0
+                    )}
                     value={values.gpuCount}
                     onChange={(event) => set({ gpuCount: event.target.value })}
                     required
@@ -542,6 +552,7 @@ export function ServiceConfigForm({
                 modelType={modelType}
                 gpuCount={values.gpuCount}
                 modeValues={modeValues}
+                minGPUMemoryFraction={options.minGPUMemoryFraction}
                 values={values}
                 onValuesChange={set}
               />
@@ -622,7 +633,9 @@ export function ServiceConfigForm({
         <Button
           type="submit"
           disabled={
-            isSubmitting || isPreviewing || isIncomplete(values, engine)
+            isSubmitting ||
+            isPreviewing ||
+            isIncomplete(values, engine, options)
           }
         >
           {editing

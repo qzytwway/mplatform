@@ -4,6 +4,7 @@ import type {
   GPUMode,
   ModelServingStatus,
   ModelType,
+  ServiceOptions,
 } from '@/lib/api/model-serving'
 
 import {
@@ -98,12 +99,13 @@ export function changeModel(
   engine: Engine,
   modelId: string,
   modelType: ModelType | undefined,
-  status: ModelServingStatus | undefined
+  status: ModelServingStatus | undefined,
+  options: ServiceOptions
 ): ServiceFormValues {
   return {
     ...values,
     modelId,
-    ...(modeBlocker(values.mode, modelType, status) && {
+    ...(modeBlocker(values.mode, modelType, status, options) && {
       mode: 'single',
       image: followImage(values, engine, engine, 'single'),
     }),
@@ -112,7 +114,7 @@ export function changeModel(
       toolCallParser: '',
       reasoningParser: '',
     }),
-    ...(routingBlocker(modelType, status) && { routing: 'default' }),
+    ...(routingBlocker(modelType, status, options) && { routing: 'default' }),
   }
 }
 
@@ -141,20 +143,27 @@ export function pdRolesNeedOneImage(
   )
 }
 
-// The backend rejects it, as llm-d routes every PD service; the routing
-// fields say why.
-export function llmdOnHostNetwork(values: ServiceFormValues): boolean {
-  return values.mode === 'pd' && values.networkValues.rdma === 'host'
+// Whether the chosen RDMA mode is one the Deployment Mode may not use, which
+// the backend rejects: PD disaggregation on the host network, as llm-d routes
+// it. The routing fields say why. A mode without RDMA hides the choice.
+export function rdmaModeNotAllowed(
+  values: ServiceFormValues,
+  options: Pick<ServiceOptions, 'modes'>
+): boolean {
+  const { rdma } = values.networkValues
+  const { rdmaModes } = options.modes[values.mode]
+  return rdma !== 'none' && rdmaModes.length > 0 && !rdmaModes.includes(rdma)
 }
 
 export function isIncomplete(
   values: ServiceFormValues,
-  engine: Engine
+  engine: Engine,
+  options: Pick<ServiceOptions, 'modes'>
 ): boolean {
   return (
     !values.modelId ||
     !values.namespace ||
     pdRolesNeedOneImage(values, engine) ||
-    llmdOnHostNetwork(values)
+    rdmaModeNotAllowed(values, options)
   )
 }
