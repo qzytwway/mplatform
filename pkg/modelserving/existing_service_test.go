@@ -1,6 +1,7 @@
 package modelserving
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"testing"
@@ -96,7 +97,7 @@ func TestUpdateServiceNeedsItsRouter(t *testing.T) {
 }
 
 // Only a service that runs a router has one: a Deployment that happens to be
-// named and labelled like it is not reported as a Role.
+// named and labelled like it is not one of the service's objects.
 func TestServiceWithoutARouterIgnoresADeploymentNamedLikeOne(t *testing.T) {
 	workload, _ := builtWorkloads(t)
 	lookalike := &appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{
@@ -104,15 +105,8 @@ func TestServiceWithoutARouterIgnoresADeploymentNamedLikeOne(t *testing.T) {
 	}}
 	cs := fakeClientSet(t, crdObject(lwsCRD), workload, lookalike)
 
-	code, body := callRoute(t, cs, http.MethodGet, serviceRoute, "/clusters/test/services/default/qwen", "", (*Handler).GetService)
+	objects, err := ServiceObjects(context.Background(), cs, "default", "qwen")
 
-	require.Equal(t, http.StatusOK, code, body)
-	var got struct {
-		Roles []struct {
-			Name string `json:"name"`
-		} `json:"roles"`
-	}
-	require.NoError(t, json.Unmarshal([]byte(body), &got))
-	require.Len(t, got.Roles, 1)
-	assert.Equal(t, "default", got.Roles[0].Name)
+	require.NoError(t, err)
+	assert.Equal(t, []ServiceObject{{Kind: "LeaderWorkerSet", Name: "qwen"}}, objects)
 }
