@@ -3,6 +3,7 @@ package ai
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -14,6 +15,7 @@ import (
 	"github.com/qzytwway/mplatform/pkg/common"
 	"github.com/qzytwway/mplatform/pkg/kube"
 	"github.com/qzytwway/mplatform/pkg/model"
+	"github.com/qzytwway/mplatform/pkg/prometheus"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
@@ -301,5 +303,34 @@ func TestAuthorizeToolAllNamespacesRespectsExclusions(t *testing.T) {
 				t.Fatalf("AuthorizeTool() error = %v, want %v; result=%q", isError, tc.wantError, result)
 			}
 		})
+	}
+}
+
+// A tool nobody wrote a permission rule for must not run for anyone, an admin
+// included: a rule forgotten on a new tool refuses the tool.
+func TestToolWithoutAPermissionRuleIsRefused(t *testing.T) {
+	cs := &cluster.ClientSet{Name: "test"}
+
+	result, isError := AuthorizeTool(newToolTestContext(allPermissionsRole), cs, "made_up_tool", map[string]interface{}{})
+
+	if !isError || result != "Unknown tool: made_up_tool" {
+		t.Fatalf("AuthorizeTool() = (%q, %v), want the tool refused as unknown", result, isError)
+	}
+}
+
+// The tools the model is offered, apart from the ones the user answers
+// instead of the cluster, each have a permission rule.
+func TestOfferedToolsHaveAPermissionRule(t *testing.T) {
+	cs := &cluster.ClientSet{Name: "test", PromClient: &prometheus.Client{}}
+	for _, tool := range toolDefinitions(cs) {
+		if InteractionTools[tool.Name] {
+			continue
+		}
+
+		_, err := requiredToolPermissions(context.Background(), cs, tool.Name, map[string]interface{}{})
+
+		if errors.Is(err, errNoPermissionRule) {
+			t.Errorf("tool %q is offered to the model without a permission rule", tool.Name)
+		}
 	}
 }
