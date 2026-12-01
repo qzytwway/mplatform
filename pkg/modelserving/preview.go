@@ -26,26 +26,16 @@ type previewResource struct {
 }
 
 // PreviewService renders the objects CreateService would create from the same
-// request, after the same checks that the cluster can take it.
+// request. Both take them from admitService, so what previews also creates.
 func (h *Handler) PreviewService(c *gin.Context) {
 	cs, err := h.cm.GetClientSet(c.Param("cluster"))
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
-	req, served, storage, status, err := parseCreate(c, cs)
+	composed, _, err := admitService(c.Request.Context(), cs, nil, c.ShouldBindJSON)
 	if err != nil {
-		c.JSON(status, gin.H{"error": err.Error()})
-		return
-	}
-	ctx := c.Request.Context()
-	if _, status, err := admitService(ctx, cs, &req, served); err != nil {
-		c.JSON(status, gin.H{"error": err.Error()})
-		return
-	}
-	composed, err := composeService(ctx, cs, &req, served, storage)
-	if err != nil {
-		c.JSON(createErrorStatus(err), gin.H{"error": err.Error()})
+		c.JSON(serviceStatus(err), gin.H{"error": err.Error()})
 		return
 	}
 	config, err := readDeploymentConfig(composed.workload, composed.router)

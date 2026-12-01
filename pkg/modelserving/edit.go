@@ -11,7 +11,6 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/qzytwway/mplatform/pkg/cluster"
-	"github.com/qzytwway/mplatform/pkg/model"
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -79,29 +78,13 @@ func (h *Handler) UpdateService(c *gin.Context) {
 	if !ok {
 		return
 	}
-	workload, crd, router := existing.workload, existing.crd, existing.router
-	req, served, storage, status, err := parseEdit(c, workload)
-	if err != nil {
-		c.JSON(status, gin.H{"error": err.Error()})
-		return
-	}
 	ctx := c.Request.Context()
-	if status, err := requireServiceResources(ctx, cs, &req, served); err != nil {
-		c.JSON(status, gin.H{"error": err.Error()})
-		return
-	}
-	// A missing router fails before anything changes.
-	if req.routedByLLMD() && router == nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "the router of this service is missing"})
-		return
-	}
-	keepReplicas(&req, workload)
-	composed, err := composeService(ctx, cs, &req, served, storage)
+	composed, crd, err := admitService(ctx, cs, existing, c.ShouldBindJSON)
 	if err != nil {
-		c.JSON(createErrorStatus(err), gin.H{"error": err.Error()})
+		c.JSON(serviceStatus(err), gin.H{"error": err.Error()})
 		return
 	}
-	updated, err := applyEdit(c, cs, crd, workload, router, composed)
+	updated, err := applyEdit(c, cs, crd, existing.workload, existing.router, composed)
 	if err != nil {
 		c.JSON(createErrorStatus(err), gin.H{"error": err.Error()})
 		return
@@ -130,57 +113,6 @@ func keepNetwork(body, stored *serviceRequest) {
 	if body.PD.IBDevices == "" {
 		body.PD.IBDevices = stored.PD.IBDevices
 	}
-}
-
-// parseEdit reads the edited request of a service with the model it serves,
-// returning the response status for errors.
-func parseEdit(c *gin.Context, workload *unstructured.Unstructured) (serviceRequest, *model.ServedModel, *model.ModelStorage, int, error) {
-	stored, err := storedRequest(workload)
-	if err != nil {
-		return serviceRequest{}, nil, nil, http.StatusInternalServerError, err
-	}
-	if stored == nil {
-		return serviceRequest{}, nil, nil, http.StatusConflict, errors.New(notEditable)
-	}
-	var body serviceRequest
-	if err := c.ShouldBindJSON(&body); err != nil {
-		return serviceRequest{}, nil, nil, http.StatusBadRequest, err
-	}
-	body.Name, body.Namespace = workload.GetName(), workload.GetNamespace()
-	keepNetwork(&body, stored)
-	// Replicas stay as scaled, which UpdateService sets after parsing; any
-	// count passes here, even when the service is scaled to zero.
-	body.Replicas = 1
-	if body.PD != nil {
-		body.PD.Prefill.Replicas, body.PD.Decode.Replicas = 1, 1
-	}
-	req, err := parseServiceRequest(&body)
-	if err != nil {
-		return req, nil, nil, http.StatusBadRequest, err
-	}
-	if req.Runtime != stored.Runtime || req.Mode != stored.Mode || req.ModelID != stored.ModelID {
-		return req, nil, nil, http.StatusBadRequest, errors.New("runtime, mode and model cannot be changed; create another service instead")
-	}
-	// Each routing creates objects the other does not have.
-	if req.Routing != stored.Routing {
-		return req, nil, nil, http.StatusBadRequest, errors.New("routing cannot be changed; create another service instead")
-	}
-	served, storage, err := loadModelSource(req.ModelID)
-	if errors.Is(err, errLookupFailed) {
-		return req, nil, nil, http.StatusInternalServerError, err
-	} else if err != nil {
-		return req, nil, nil, http.StatusBadRequest, err
-	}
-	// Clients and the gateway reach the service by the model's name, and the
-	// storage Secret only exists for models that were in object storage.
-	annotations := workload.GetAnnotations()
-	if served.Name != annotations[modelAnnotation] || served.Type != annotations[modelTypeAnnotation] || served.SourceType != annotations[sourceTypeAnnotation] {
-		return req, nil, nil, http.StatusConflict, fmt.Errorf("model %d was renamed, retyped or moved to another source since this service was created; create another service for it", req.ModelID)
-	}
-	if err := validateModelMode(&req, served); err != nil {
-		return req, nil, nil, http.StatusBadRequest, err
-	}
-	return req, served, storage, http.StatusOK, nil
 }
 
 // applyEdit writes the objects rebuilt from an edited request: the storage

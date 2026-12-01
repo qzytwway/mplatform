@@ -215,20 +215,10 @@ func (h *Handler) CreateService(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
-	req, served, storage, status, err := parseCreate(c, cs)
-	if err != nil {
-		c.JSON(status, gin.H{"error": err.Error()})
-		return
-	}
 	ctx := c.Request.Context()
-	crd, status, err := admitService(ctx, cs, &req, served)
+	composed, crd, err := admitService(ctx, cs, nil, c.ShouldBindJSON)
 	if err != nil {
-		c.JSON(status, gin.H{"error": err.Error()})
-		return
-	}
-	composed, err := composeService(ctx, cs, &req, served, storage)
-	if err != nil {
-		c.JSON(createErrorStatus(err), gin.H{"error": err.Error()})
+		c.JSON(serviceStatus(err), gin.H{"error": err.Error()})
 		return
 	}
 	workload := composed.workload
@@ -245,32 +235,6 @@ func (h *Handler) CreateService(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusCreated, service)
-}
-
-// parseCreate reads the request of a new service with the model it serves,
-// returning the response status for errors.
-func parseCreate(c *gin.Context, cs *cluster.ClientSet) (serviceRequest, *model.ServedModel, *model.ModelStorage, int, error) {
-	var body serviceRequest
-	if err := c.ShouldBindJSON(&body); err != nil {
-		return serviceRequest{}, nil, nil, http.StatusBadRequest, err
-	}
-	if err := useClusterRDMA(c.Request.Context(), cs, &body); err != nil {
-		return serviceRequest{}, nil, nil, http.StatusInternalServerError, err
-	}
-	req, err := parseServiceRequest(&body)
-	if err != nil {
-		return req, nil, nil, http.StatusBadRequest, err
-	}
-	served, storage, err := loadModelSource(req.ModelID)
-	if err == nil {
-		err = validateModelMode(&req, served)
-	}
-	if errors.Is(err, errLookupFailed) {
-		return req, nil, nil, http.StatusInternalServerError, err
-	} else if err != nil {
-		return req, nil, nil, http.StatusBadRequest, err
-	}
-	return req, served, storage, http.StatusOK, nil
 }
 
 var errLookupFailed = errors.New("failed to load model source")
@@ -294,33 +258,6 @@ func loadModelSource(modelID uint) (*model.ServedModel, *model.ModelStorage, err
 		return nil, nil, fmt.Errorf("%w: %w", errLookupFailed, err)
 	}
 	return served, storage, nil
-}
-
-// admitService checks that the cluster can take a new service, returning the
-// CRD it deploys through, or the response status and error when it cannot.
-// Preview runs the same checks, so a service that previews also creates.
-func admitService(ctx context.Context, cs *cluster.ClientSet, req *serviceRequest, served *model.ServedModel) (string, int, error) {
-	crd, status, err := requireWorkloadCRD(ctx, cs, req.Mode)
-	if err != nil {
-		return "", status, err
-	}
-	if status, err := requireLLMD(ctx, cs, req); err != nil {
-		return "", status, err
-	}
-	workloads, err := listWorkloads(ctx, cs, req.Namespace)
-	if err != nil {
-		return "", http.StatusInternalServerError, err
-	}
-	if other := groupNameConflict(req, workloads); other != "" {
-		return "", http.StatusConflict, fmt.Errorf("name %s clashes with inference service %s in this namespace: the pods and Services of each group are named <service>-<group index>", req.Name, other)
-	}
-	if other := routerNameConflict(req, workloads); other != "" {
-		return "", http.StatusConflict, fmt.Errorf("name %s clashes with inference service %s in this namespace: the router Service of a service routed by llm-d is named <service>-router", req.Name, other)
-	}
-	if status, err := requireServiceResources(ctx, cs, req, served); err != nil {
-		return "", status, err
-	}
-	return crd, http.StatusOK, nil
 }
 
 // requireServiceResources checks that what the pods of a service use exists
