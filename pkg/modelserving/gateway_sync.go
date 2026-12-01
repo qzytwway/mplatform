@@ -139,7 +139,9 @@ func syncGateway(ctx context.Context, cs *cluster.ClientSet) error {
 		return nil
 	}
 	if err := applyIngress(ctx, cs, buildQuotaAdminIngress()); err != nil {
-		return fmt.Errorf("failed to apply the quota administration route: %w", err)
+		// Not wrapped: a taken name here is the gateway's failure, not a
+		// conflict with the route of the service being published.
+		return fmt.Errorf("failed to apply the quota administration route: %s", err.Error())
 	}
 	return syncQuotas(ctx, cs, gateway, callers, func(enforced bool) error {
 		return apply(quotaIndex, quotaSpec(gateway, enforced))

@@ -75,10 +75,8 @@ func (h *Handler) RegisterAdminRoutes(group *gin.RouterGroup) {
 }
 
 // gatewayStatus is the response status of a clusterGateway method's error.
-// The kind of a gatewayError wins: it does not unwrap, so a change that was
-// saved but not synced answers 500 whatever the sync failed on. Publishing
-// syncs as part of the change, so there a taken Ingress name answers 409,
-// also when it is the name of the quota administration route.
+// A taken Ingress name is a conflict only for the route of the service being
+// published: a sync never returns errIngressNameTaken.
 func gatewayStatus(err error) int {
 	var failure *gatewayError
 	if errors.As(err, &failure) {
