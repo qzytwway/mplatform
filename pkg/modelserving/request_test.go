@@ -40,9 +40,8 @@ func pdBody() serviceRequest {
 		// Mooncake over RDMA, the default transfer backend with RDMA.
 		RDMA: &rdmaRequest{Mode: rdmaModeDevicePlugin, Resource: "rdma/hca", ResourceCount: 1},
 		PD: &pdRequest{
-			Prefill:     pdRoleRequest{Replicas: 1, GroupSize: 1, GPUCount: 1},
-			Decode:      pdRoleRequest{Replicas: 1, GroupSize: 1, GPUCount: 1},
-			RouterImage: "lmsysorg/sglang-router:latest",
+			Prefill: pdRoleRequest{Replicas: 1, GroupSize: 1, GPUCount: 1},
+			Decode:  pdRoleRequest{Replicas: 1, GroupSize: 1, GPUCount: 1},
 		},
 	}
 }
@@ -50,11 +49,10 @@ func pdBody() serviceRequest {
 const vllmPDImage = "vllm/vllm-openai:v0.33.0"
 
 // vllmPDBody is a vLLM pd service, which transfers over NIXL and so needs no
-// RDMA, and leaves the router image to its default.
+// RDMA.
 func vllmPDBody() serviceRequest {
 	body := pdBody()
 	body.Runtime, body.Image, body.RDMA = runtimeVLLM, vllmPDImage, nil
-	body.PD.RouterImage = ""
 	return body
 }
 
@@ -106,11 +104,8 @@ func TestParseServiceRequestRejectsInvalidFields(t *testing.T) {
 		{"decode negative cpu", pdBody(), func(r *serviceRequest) { r.PD.Decode.CPU = "-1" }, "pd.decode.cpu must be a positive quantity"},
 		{"prefill invalid memory", pdBody(), func(r *serviceRequest) { r.PD.Prefill.Memory = "lots" }, "pd.prefill.memory must be a positive quantity"},
 		{"decode invalid env name", pdBody(), func(r *serviceRequest) { r.PD.Decode.Env = []envVar{{Name: "1ST"}} }, `pd.decode.env name "1ST" is not a valid`},
-		{"invalid router image", pdBody(), func(r *serviceRequest) { r.PD.RouterImage = "my/router:" }, "pd.routerImage must be a valid image reference"},
 		{"prefill over the replica cap", pdBody(), func(r *serviceRequest) { r.PD.Prefill.Replicas = maxPDRoleReplicas + 1 }, "pd.prefill replicas must be at most 100"},
 		{"decode over the replica cap", pdBody(), func(r *serviceRequest) { r.PD.Decode.Replicas = maxPDRoleReplicas + 1 }, "pd.decode replicas must be at most 100"},
-		{"negative router replicas", pdBody(), func(r *serviceRequest) { r.PD.RouterReplicas = -1 }, "pd.routerReplicas must be at least 1"},
-		{"unknown router policy", pdBody(), func(r *serviceRequest) { r.PD.RouterPolicy = "least_load" }, "pd.routerPolicy must be one of cache_aware, power_of_two, round_robin, random"},
 		{"unknown transfer backend", pdBody(), func(r *serviceRequest) { r.PD.TransferBackend = "rdma" }, "pd.transferBackend must be"},
 		{"ib devices with spaces", pdBody(), func(r *serviceRequest) { r.PD.IBDevices = "mlx5_0, mlx5_1" }, "pd.ibDevices must be comma-separated"},
 		{"vllm over mooncake", vllmPDBody(), func(r *serviceRequest) { r.PD.TransferBackend = transferMooncake }, "pd.transferBackend must be nixl with the vllm runtime"},
@@ -127,7 +122,6 @@ func TestParseServiceRequestRejectsInvalidFields(t *testing.T) {
 		{"vllm role images differ from each other", vllmPDBody(), func(r *serviceRequest) {
 			r.PD.Prefill.Image, r.PD.Decode.Image = "my/vllm:a", "my/vllm:b"
 		}, "pd.prefill and pd.decode must use the same image"},
-		{"vllm invalid router image", vllmPDBody(), func(r *serviceRequest) { r.PD.RouterImage = "vllm/vllm-router:" }, "pd.routerImage must be a valid image reference"},
 		{"vllm name too long", vllmPDBody(), func(r *serviceRequest) { r.Name = strings.Repeat("a", maxPDServiceNameLength+1) }, "name must be at most 30 characters in pd mode"},
 		{"vllm decode over the replica cap", vllmPDBody(), func(r *serviceRequest) { r.PD.Decode.Replicas = maxPDRoleReplicas + 1 }, "pd.decode replicas must be at most 100"},
 		{"invalid node selector key", multiBody(), func(r *serviceRequest) { r.NodeSelector = map[string]string{"gpu type": "h100"} }, "nodeSelector gpu type=h100 is not a valid label"},
@@ -231,10 +225,7 @@ func TestParsePDRequest(t *testing.T) {
 			name: "defaults",
 			edit: func(*serviceRequest) {},
 			check: func(t *testing.T, pd *pdRequest) {
-				assert.Equal(t, int32(1), pd.RouterReplicas)
-				assert.Empty(t, pd.RouterPolicy)
 				assert.Equal(t, transferMooncake, pd.TransferBackend)
-				assert.Equal(t, "lmsysorg/sglang-router:latest", pd.RouterImage)
 			},
 		},
 		{
@@ -250,14 +241,6 @@ func TestParsePDRequest(t *testing.T) {
 			check: func(t *testing.T, pd *pdRequest) {
 				assert.Equal(t, int32(2), pd.Prefill.GroupSize)
 				assert.Equal(t, int32(3), pd.Decode.GroupSize)
-			},
-		},
-		{
-			name: "router replicas and policy",
-			edit: func(r *serviceRequest) { r.PD.RouterReplicas, r.PD.RouterPolicy = 3, "cache_aware" },
-			check: func(t *testing.T, pd *pdRequest) {
-				assert.Equal(t, int32(3), pd.RouterReplicas)
-				assert.Equal(t, "cache_aware", pd.RouterPolicy)
 			},
 		},
 		{
@@ -284,20 +267,6 @@ func TestParsePDRequest(t *testing.T) {
 			name:  "name of the longest pd length",
 			edit:  func(r *serviceRequest) { r.Name = strings.Repeat("a", maxPDServiceNameLength) },
 			check: func(*testing.T, *pdRequest) {},
-		},
-		{
-			name: "router image defaults to the service image",
-			edit: func(r *serviceRequest) { r.PD.RouterImage = " " },
-			check: func(t *testing.T, pd *pdRequest) {
-				assert.Equal(t, "lmsysorg/sglang:latest", pd.RouterImage)
-			},
-		},
-		{
-			name: "router image is kept",
-			edit: func(r *serviceRequest) { r.PD.RouterImage = " lmsysorg/sglang-router:v0.2 " },
-			check: func(t *testing.T, pd *pdRequest) {
-				assert.Equal(t, "lmsysorg/sglang-router:v0.2", pd.RouterImage)
-			},
 		},
 		{
 			name: "replicas at the cap",
@@ -362,13 +331,10 @@ func TestParseVLLMPDRequest(t *testing.T) {
 		check func(*testing.T, serviceRequest)
 	}{
 		{
-			name: "defaults to nixl and the vllm router image",
+			name: "defaults to nixl",
 			edit: func(*serviceRequest) {},
 			check: func(t *testing.T, req serviceRequest) {
 				assert.Equal(t, transferNIXL, req.PD.TransferBackend)
-				assert.Equal(t, vllmEngine.DefaultRouterImage, req.PD.RouterImage)
-				assert.Equal(t, int32(1), req.PD.RouterReplicas)
-				assert.Empty(t, req.PD.RouterPolicy)
 				assert.Nil(t, req.RDMA)
 			},
 		},
@@ -388,17 +354,6 @@ func TestParseVLLMPDRequest(t *testing.T) {
 			edit: func(r *serviceRequest) { r.PD.IBDevices = "mlx5_0,mlx5_1" },
 			check: func(t *testing.T, req serviceRequest) {
 				assert.Empty(t, req.PD.IBDevices)
-			},
-		},
-		{
-			name: "a router image and policy are kept",
-			edit: func(r *serviceRequest) {
-				r.PD.RouterImage, r.PD.RouterPolicy, r.PD.RouterReplicas = " my/vllm-router:dev ", "round_robin", 2
-			},
-			check: func(t *testing.T, req serviceRequest) {
-				assert.Equal(t, "my/vllm-router:dev", req.PD.RouterImage)
-				assert.Equal(t, "round_robin", req.PD.RouterPolicy)
-				assert.Equal(t, int32(2), req.PD.RouterReplicas)
 			},
 		},
 		{

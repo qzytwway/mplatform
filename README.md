@@ -40,11 +40,11 @@ MPlatform 是一个轻量的 Kubernetes 管理平台，后端用 Go，前端用 
 - **推理服务**：支持 vLLM 和 SGLang，三种部署模式：
   - **单机**：一个 Pod 跑一个副本，可指定节点。
   - **多机**：基于 LeaderWorkerSet，一个副本跨多台机器，自动设置张量并行 / 流水线并行参数。
-  - **PD 分离**：基于 DisaggregatedSet，Prefill 和 Decode 分别设置副本数、节点数、GPU、镜像、资源、参数、环境变量和调度；单个 P 或 D 也可以跨多台机器。KV 传输支持 Mooncake（RDMA / TCP）和 NIXL，路由使用 SGLang Router 或 vLLM Router，可多副本、可选路由策略。
-- **llm-d 路由（可选）**：创建服务时把“请求路由”选为 llm-d，平台会为服务创建 InferencePool 和 llm-d 路由器（调度器加 Envoy，即 llm-d v1.0.0 的独立模式），按提示词前缀的缓存命中和负载挑选副本。PD 分离时由它同时挑选 Prefill 和 Decode，Decode Pod 旁会加上 llm-d 的路由代理，vLLM 和 SGLang 都支持。llm-d 路由器固定 1 个副本。集群需要先安装 llm-d；PD 分离还要求 Kubernetes 1.29 及以上，且 RDMA 不能用主机网络模式，见[llm-d 路由的准备](#llm-d-路由的准备)。这项功能还没有在真实 GPU 集群上验证过，设计取舍见 [ADR 0001](docs/adr/0001-llm-d-routing.md)。
-- **网络**：多机和 PD 服务可通过 RDMA 设备插件（可选 Multus 网络）或主机网络使用 RDMA。
+  - **PD 分离**：基于 DisaggregatedSet，Prefill 和 Decode 分别设置副本数、节点数、GPU、镜像、资源、参数、环境变量和调度；单个 P 或 D 也可以跨多台机器。KV 传输支持 Mooncake（RDMA / TCP）和 NIXL，固定由 llm-d 路由（见下一条）。
+- **llm-d 路由**：单机和多机服务创建时可以把“请求路由”选为 llm-d，PD 分离固定使用它。平台会为服务创建 InferencePool 和 llm-d 路由器（调度器加 Envoy，即 llm-d v1.0.0 的独立模式），按提示词前缀的缓存命中和负载挑选副本。PD 分离时由它同时挑选 Prefill 和 Decode，Decode Pod 旁会加上 llm-d 的路由代理，vLLM 和 SGLang 都支持；编辑 PD 服务触发滚动更新时，它只把请求发给同一个版本的 Prefill 和 Decode。llm-d 路由器固定 1 个副本，重启期间请求会短暂失败。集群需要先安装 llm-d；PD 分离还要求 Kubernetes 1.29 及以上，且 RDMA 不能用主机网络模式，见[llm-d 路由的准备](#llm-d-路由的准备)。这项功能只在 kind 上用不做推理的假引擎验证过，还没有在真实 GPU 集群上验证，设计取舍见 [ADR 0001](docs/adr/0001-llm-d-routing.md) 和 [ADR 0002](docs/adr/0002-llm-d-only-pd-and-gateway-pools.md)。
+- **网络**：多机和 PD 服务可通过 RDMA 设备插件（可选 Multus 网络）使用 RDMA；多机服务还可以用主机网络。
 - **调度**：节点标签、容忍、优先级类，PD 的 P / D 可以分别设置。
-- **运维**：创建后可在界面修改配置并滚动更新；按副本或按 P / D / 路由分别伸缩；推理引擎卡死时由存活探针自动重启。
+- **运维**：创建后可在界面修改配置并滚动更新；按副本或按 P / D 分别伸缩；推理引擎卡死时由存活探针自动重启。
 - **GPU**：整卡由 GPU Operator 提供，vGPU（按显存 / 算力切分）由 HAMi 提供，可查看各节点的 GPU 分配情况。
 - **网关**：基于 Higress 把推理服务发布为 OpenAI 兼容接口，按调用方发放 API Key、设置配额，并统计用量。
 - **推理指标**：每个服务自动创建 PodMonitor，内置推理服务监控面板：首 token 延迟、每 token 延迟、吞吐、排队数、KV Cache 使用率。

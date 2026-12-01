@@ -48,6 +48,8 @@ vi.mock('@/lib/api/model-serving', () => ({
       disaggregatedSet: true,
       installed: true,
       chart: { name: 'lws' },
+      // llm-d, which PD needs.
+      inferencePool: true,
     },
   }),
   useGPUComponents: () => ({ data: { hami: { installed: false } } }),
@@ -233,8 +235,6 @@ describe('ServiceConfigForm when creating', () => {
       pd: {
         prefill: { replicas: 1, groupSize: 1, gpuCount: 1 },
         decode: { replicas: 1, groupSize: 1, gpuCount: 1 },
-        // Left to the backend, which defaults it to vllm-router's image.
-        routerImage: '',
         transferBackend: 'nixl',
         ibDevices: '',
       },
@@ -277,12 +277,11 @@ const recordedPD: CreateInferenceServiceRequest = {
   pd: {
     prefill: pdRole,
     decode: { ...pdRole, replicas: 3 },
-    routerImage: '',
-    routerReplicas: 2,
-    routerPolicy: '',
     transferBackend: 'mooncake-tcp',
     ibDevices: '',
   },
+  routing: 'llm-d',
+  llmd: {},
 }
 
 describe('ServiceConfigForm when editing', () => {
@@ -314,7 +313,6 @@ describe('ServiceConfigForm when editing', () => {
     for (const id of [
       'inference-prefill-replicas',
       'inference-decode-replicas',
-      'inference-router-replicas',
     ])
       expect(document.getElementById(id)).toBeNull()
     expect(screen.getByText('modelServing.services.editWarning')).toBeVisible()

@@ -86,15 +86,6 @@ export function ServiceDeploymentCard({
                     <span className="font-mono">{config.ibDevices || '-'}</span>
                   </DetailItem>
                 )}
-                {/* The llm-d Router schedules by its own configuration. */}
-                {!llmdRouting && (
-                  <DetailItem label={t('modelServing.services.routerPolicy')}>
-                    {t(
-                      `modelServing.services.routerPolicies.${config.routerPolicy || 'default'}`,
-                      { defaultValue: config.routerPolicy }
-                    )}
-                  </DetailItem>
-                )}
               </>
             )}
           </dl>

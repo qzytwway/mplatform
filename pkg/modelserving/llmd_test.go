@@ -141,16 +141,10 @@ func TestParseRouting(t *testing.T) {
 
 		assert.Equal(t, &llmdRequest{EPPImage: "registry.local/epp:1", ProxyImage: "registry.local/envoy:1", SidecarImage: "registry.local/sidecar:1"}, req.LLMD)
 	})
-	t.Run("pd routed by llm-d runs no engine router", func(t *testing.T) {
-		body := llmdPDBody()
-		body.PD.RouterReplicas, body.PD.RouterPolicy = 3, "round_robin"
-
-		req := parseTestRequest(t, body)
+	t.Run("pd also gets the image of the routing proxy", func(t *testing.T) {
+		req := parseTestRequest(t, llmdPDBody())
 
 		assert.Equal(t, &llmdRequest{EPPImage: defaultEPPImage, ProxyImage: defaultProxyImage, SidecarImage: defaultSidecarImage}, req.LLMD)
-		assert.Empty(t, req.PD.RouterImage)
-		assert.Zero(t, req.PD.RouterReplicas)
-		assert.Empty(t, req.PD.RouterPolicy)
 	})
 	for _, tt := range []struct {
 		name string
@@ -189,7 +183,7 @@ func TestLLMDServesChatModelsOnly(t *testing.T) {
 // TestDefaultRoutingRecordsNothingNew keeps services that do not use llm-d
 // byte for byte as they were.
 func TestDefaultRoutingRecordsNothingNew(t *testing.T) {
-	for _, body := range []serviceRequest{singleBody(), vllmPDBody()} {
+	for _, body := range []serviceRequest{singleBody(), multiBody()} {
 		req := parseTestRequest(t, body)
 		objects, workload, err := buildServiceObjects(&req, chatModel(), nil)
 		require.NoError(t, err)
@@ -310,7 +304,12 @@ func assertLLMDRouter(t *testing.T, router *appsv1.Deployment, req *serviceReque
 	epp := spec.Containers[0]
 	assert.Equal(t, "epp", epp.Name)
 	assert.Equal(t, defaultEPPImage, epp.Image)
-	assert.Equal(t, []string{
+	// Only a pd service's endpoint picker loads the rollout screener.
+	var experimental []string
+	if req.Mode == modePD {
+		experimental = []string{"--allow-experimental-plugins=true"}
+	}
+	assert.Equal(t, append([]string{
 		"--pool-name", pool, "--pool-namespace", "default", "--pool-group", "inference.networking.k8s.io",
 		"--zap-encoder", "json", "--config-text", eppConfig(req), "--grpc-health-port", "9003",
 		"--v=2", "--tracing=false", "--metrics-endpoint-auth=false",
@@ -319,7 +318,7 @@ func assertLLMDRouter(t *testing.T, router *appsv1.Deployment, req *serviceReque
 		// Answers the proxy's health checks of it.
 		"--health-checking=true",
 		"--secure-serving=false",
-	}, epp.Args)
+	}, experimental...), epp.Args)
 	assert.Equal(t, []corev1.ContainerPort{
 		{Name: "grpc", ContainerPort: eppGRPCPort},
 		{Name: "grpc-health", ContainerPort: eppHealthPort},
@@ -434,11 +433,15 @@ func TestEPPConfig(t *testing.T) {
 		req := parseTestRequest(t, llmdPDBody())
 		config := parseYAML(t, eppConfig(&req))
 		assert.Equal(t, []string{
+			"disaggregatedset-rollout-screener",
 			"always-disagg-pd-decider", "disagg-profile-handler", "prefill-filter", "decode-filter",
 			"approx-prefix-cache-producer", "inflight-load-producer", "prefix-cache-affinity-filter",
 			"token-load-scorer", "active-request-scorer", "max-score-picker",
 		}, pluginTypes(t, config))
-		assert.Equal(t, "always-disagg-pd-decider", dig(t, config, "plugins", 1, "parameters", "deciders", "prefill"))
+		// The screener only looks at the pods of this service.
+		assert.Equal(t, "disaggregatedset.x-k8s.io/name=qwen-pd", dig(t, config, "plugins", 0, "parameters", "scope", "labelSelector"))
+		assert.Equal(t, []any{"prefill", "decode"}, dig(t, config, "plugins", 0, "parameters", "revisionGating", "requiredRoles"))
+		assert.Equal(t, "always-disagg-pd-decider", dig(t, config, "plugins", 2, "parameters", "deciders", "prefill"))
 		profiles := map[string][]any{}
 		for _, profile := range dig(t, config, "schedulingProfiles").([]any) {
 			profiles[dig(t, profile, "name").(string)] = dig(t, profile, "plugins").([]any)
@@ -461,7 +464,6 @@ func TestLLMDPDDecodeRunsTheRoutingProxy(t *testing.T) {
 	objects, workload, err := buildServiceObjects(&req, chatModel(), nil)
 
 	require.NoError(t, err)
-	// llm-d replaces vllm-router.
 	assert.Equal(t, []string{
 		"Service/qwen-pd",
 		"ServiceAccount/qwen-pd-router", "Role/qwen-pd-router", "RoleBinding/qwen-pd-router",
@@ -706,17 +708,7 @@ func TestScaleLLMDService(t *testing.T) {
 	const route = "/clusters/:cluster/services/:namespace/:name/scale"
 	scale := func(h *Handler, c *gin.Context) { h.ScaleService(c) }
 
-	t.Run("the llm-d router keeps its one replica", func(t *testing.T) {
-		req := parseTestRequest(t, llmdPDBody())
-		cs := llmdCluster(t, &req)
-
-		recorder := serveHandler(t, cs, http.MethodPut, route, "/clusters/test/services/default/qwen-pd/scale",
-			`{"prefillReplicas":2,"decodeReplicas":2,"routerReplicas":2}`, scale)
-
-		require.Equal(t, http.StatusBadRequest, recorder.Code, recorder.Body.String())
-		assert.Contains(t, recorder.Body.String(), "the llm-d router runs a single replica")
-	})
-	t.Run("prefill and decode scale as without llm-d", func(t *testing.T) {
+	t.Run("prefill and decode scale, the router keeps its one replica", func(t *testing.T) {
 		req := parseTestRequest(t, llmdPDBody())
 		cs := llmdCluster(t, &req)
 

@@ -121,7 +121,10 @@ func TestUpdateModelRewritesTheSource(t *testing.T) {
 // read-only and without downloading it.
 func assertPVCPod(t *testing.T, pod *corev1.PodTemplateSpec) {
 	t.Helper()
-	assert.Empty(t, pod.Spec.InitContainers)
+	// A decode leader's only init container is its routing proxy.
+	for _, container := range pod.Spec.InitContainers {
+		assert.Equal(t, routingProxyName, container.Name)
+	}
 	var volume *corev1.Volume
 	for i := range pod.Spec.Volumes {
 		if pod.Spec.Volumes[i].Name == modelVolume {

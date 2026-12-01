@@ -32,9 +32,6 @@ type engine struct {
 	// PD disaggregation.
 	DefaultImage string `json:"defaultImage"`
 	PDImage      string `json:"pdImage"`
-	// DefaultRouterImage runs the router unless an image is given; empty
-	// runs it from the service image.
-	DefaultRouterImage string `json:"defaultRouterImage"`
 	// TransferBackends are the KV transfer backends PD disaggregation may
 	// use. A request that names none gets DefaultTransfer, or
 	// DefaultRDMATransfer when it has RDMA.
@@ -73,13 +70,9 @@ type engine struct {
 	// workersServeHealth makes workers in the node network serve their
 	// health check on the port they declare.
 	workersServeHealth bool
-	// What every pod of a PD role gets, and what prefill pods get on top.
-	pdPorts            []corev1.ContainerPort
-	pdEnv              []corev1.EnvVar
-	prefillAnnotations map[string]string
-	routerCommand      []string
-	routerEnv          []corev1.EnvVar
-	routerModeArgs     []string
+	// What every pod of a PD role gets.
+	pdPorts []corev1.ContainerPort
+	pdEnv   []corev1.EnvVar
 	// llmdConnector is how llm-d's routing proxy hands a request from the
 	// prefill server to the decode server.
 	llmdConnector string
@@ -102,11 +95,8 @@ var vllmEngine = engine{
 	// builds, so PD pins a release whose image includes NIXL instead of
 	// following latest.
 	PDImage: "vllm/vllm-openai:v0.33.0",
-	// vLLM images do not include vllm-router, which has its own images.
-	DefaultRouterImage: "vllm/vllm-router:v0.1.17",
-	// vLLM transfers with NIXL only: vllm-router asks Mooncake prefill
-	// servers for their bootstrap details only when it is given their URLs
-	// at startup, not for the pods it discovers.
+	// vLLM transfers with NIXL only, the connector llm-d's routing proxy
+	// hands its requests over with.
 	TransferBackends:    []string{transferNIXL},
 	DefaultTransfer:     transferNIXL,
 	DefaultRDMATransfer: transferNIXL,
@@ -152,8 +142,6 @@ var vllmEngine = engine{
 	pdEnv: []corev1.EnvVar{{Name: nixlSideChannelHostEnv, ValueFrom: &corev1.EnvVarSource{
 		FieldRef: &corev1.ObjectFieldSelector{FieldPath: "status.podIP"},
 	}}},
-	routerCommand:  []string{"vllm-router"},
-	routerModeArgs: []string{"--vllm-pd-disaggregation", "--kv-connector", transferNIXL},
 	// Passes the prefill server's kv_transfer_params on to the decode
 	// server, which pulls the KV cache over NIXL.
 	llmdConnector: "nixlv2",
@@ -187,14 +175,11 @@ var vllmEngine = engine{
 }
 
 var sglangEngine = engine{
-	Name:         runtimeSGLang,
-	Label:        "SGLang",
-	DefaultImage: "lmsysorg/sglang:latest",
-	PDImage:      "lmsysorg/sglang:latest",
-	// SGLang images ship sglang_router, and sharing the service image keeps
-	// the router at the engine version it routes to.
-	DefaultRouterImage: "",
-	TransferBackends:   []string{transferMooncake, transferMooncakeTCP, transferNIXL},
+	Name:             runtimeSGLang,
+	Label:            "SGLang",
+	DefaultImage:     "lmsysorg/sglang:latest",
+	PDImage:          "lmsysorg/sglang:latest",
+	TransferBackends: []string{transferMooncake, transferMooncakeTCP, transferNIXL},
 	// Mooncake transfers over RDMA when there is RDMA, and over TCP
 	// otherwise.
 	DefaultTransfer:     transferMooncakeTCP,
@@ -234,16 +219,6 @@ var sglangEngine = engine{
 	// SGLang nodes past the first serve a health check, on 127.0.0.1:30000
 	// unless told otherwise.
 	workersServeHealth: true,
-	// The router reads the bootstrap port of prefill servers from their pods.
-	prefillAnnotations: map[string]string{bootstrapAnnotation: fmt.Sprint(pdBootstrapPort)},
-	routerCommand:      []string{"python3", "-m", "sglang_router.launch_router"},
-	// The SGLang router looks up the tokenizer of the model path its workers
-	// report, a path in their pods that is never a Hugging Face model, and
-	// routes without it. A closed local hub fails that lookup at once, where
-	// it would otherwise reach huggingface.co or, offline, retry until
-	// connections time out.
-	routerEnv:      []corev1.EnvVar{{Name: "HF_ENDPOINT", Value: "http://127.0.0.1:1"}},
-	routerModeArgs: []string{"--pd-disaggregation"},
 	// Sends both servers the prefill server's bootstrap address and a room
 	// of its own, which SGLang pairs them by.
 	llmdConnector: "sglang",

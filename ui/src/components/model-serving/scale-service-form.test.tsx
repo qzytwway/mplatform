@@ -27,7 +27,7 @@ vi.mock('@/lib/api/model-serving', () => ({
 
 const scale = vi.mocked(scaleInferenceService)
 
-function pdService(routerReplicas: number): InferenceServiceDetail {
+function pdService(): InferenceServiceDetail {
   return {
     name: 'qwen-pd',
     namespace: 'default',
@@ -42,19 +42,19 @@ function pdService(routerReplicas: number): InferenceServiceDetail {
     roles: [
       { name: 'prefill', replicas: 1, readyReplicas: 1, ready: true },
       { name: 'decode', replicas: 1, readyReplicas: 1, ready: true },
-      {
-        name: 'router',
-        replicas: routerReplicas,
-        readyReplicas: 1,
-        ready: true,
-      },
+      { name: 'router', replicas: 1, readyReplicas: 1, ready: true },
     ],
     ready: true,
     published: false,
     endpoint: 'http://qwen-pd.default.svc:8000/v1',
     createdAt: '2026-11-12T00:00:00Z',
     pods: [],
-    deployment: { roles: [], rdma: 'none', transferBackend: 'mooncake-tcp' },
+    deployment: {
+      roles: [],
+      rdma: 'none',
+      transferBackend: 'mooncake-tcp',
+      routing: 'llm-d',
+    },
   }
 }
 
@@ -85,11 +85,11 @@ const submit = () =>
 describe('ScaleServiceForm for PD services', () => {
   beforeEach(() => {
     scale.mockReset()
-    scale.mockResolvedValue(pdService(1))
+    scale.mockResolvedValue(pdService())
   })
 
-  it('leaves the router out when it is unchanged', async () => {
-    renderForm(pdService(2))
+  it('scales prefill and decode', async () => {
+    renderForm(pdService())
 
     fireEvent.change(field('scale-decode-replicas'), {
       target: { value: '3' },
@@ -103,43 +103,8 @@ describe('ScaleServiceForm for PD services', () => {
     })
   })
 
-  it('sends the router replicas when they change', async () => {
-    renderForm(pdService(2))
-
-    fireEvent.change(field('scale-router-replicas'), {
-      target: { value: '3' },
-    })
-    submit()
-
-    await waitFor(() => expect(scale).toHaveBeenCalled())
-    expect(scale).toHaveBeenCalledWith('test', 'default', 'qwen-pd', {
-      prefillReplicas: 1,
-      decodeReplicas: 1,
-      routerReplicas: 3,
-    })
-  })
-
-  it('cannot scale a missing router', async () => {
-    renderForm(pdService(0))
-
-    expect(field('scale-router-replicas')).toBeDisabled()
-    expect(
-      screen.getByText('modelServing.services.routerMissing')
-    ).toBeInTheDocument()
-    submit()
-
-    await waitFor(() => expect(scale).toHaveBeenCalled())
-    expect(scale).toHaveBeenCalledWith('test', 'default', 'qwen-pd', {
-      prefillReplicas: 1,
-      decodeReplicas: 1,
-    })
-  })
-
   it('never scales the llm-d router', async () => {
-    renderForm({
-      ...pdService(1),
-      deployment: { roles: [], rdma: 'none', routing: 'llm-d' },
-    })
+    renderForm(pdService())
 
     expect(document.getElementById('scale-router-replicas')).toBeNull()
     expect(
@@ -156,7 +121,7 @@ describe('ScaleServiceForm for PD services', () => {
 
   it('refreshes the service when scaling fails', async () => {
     scale.mockRejectedValue(new Error('router failed'))
-    const { invalidate } = renderForm(pdService(1))
+    const { invalidate } = renderForm(pdService())
 
     submit()
 

@@ -122,8 +122,7 @@ export interface DeploymentConfig {
   // Set in PD mode only.
   transferBackend?: string
   ibDevices?: string
-  routerPolicy?: string
-  // Set on services the llm-d Router routes.
+  // Set on services the llm-d Router routes, which every PD service is.
   routing?: Routing
 }
 
@@ -176,8 +175,8 @@ export interface ModelServingStatus {
   inferencePool: boolean
 }
 
-// How requests reach the serving pods: unset for the OpenAI Service, or the
-// Engine's router under PD disaggregation; llm-d for the llm-d Router.
+// How requests reach the serving pods: unset for the OpenAI Service; llm-d
+// for the llm-d Router, which always routes PD disaggregation.
 export type Routing = 'llm-d'
 
 // The images of the llm-d Router; the routing proxy only runs on PD decode
@@ -206,10 +205,6 @@ export interface CreateInferenceServiceRequest {
   pd?: {
     prefill: PDRoleRequest
     decode: PDRoleRequest
-    routerImage: string
-    routerReplicas: number
-    // Empty keeps the router's default policy.
-    routerPolicy?: RouterPolicy | ''
     transferBackend: TransferBackend
     ibDevices?: string
   }
@@ -251,8 +246,6 @@ export interface Engine {
   defaultImage: string
   // The default image under PD disaggregation.
   pdImage: string
-  // Empty runs the router from the service image.
-  defaultRouterImage: string
   transferBackends: TransferBackend[]
   // The transfer backend without an RDMA network, and with one.
   defaultTransfer: TransferBackend
@@ -278,9 +271,6 @@ export interface ParserSuggestion {
   value: string
   models: string
 }
-
-// A --policy value the router takes, as listed by the service options.
-export type RouterPolicy = string
 
 export type RDMAMode = 'device-plugin' | 'host'
 
@@ -317,8 +307,6 @@ export type ScaleInferenceServiceRequest =
   | {
       prefillReplicas: number
       decodeReplicas: number
-      // Omitted to leave the router as it is.
-      routerReplicas?: number
     }
 
 export interface GPUNode {
@@ -379,7 +367,6 @@ export function useServedModels() {
 // against, which only change with the backend.
 export interface ServiceOptions {
   engines: Engine[]
-  routerPolicies: RouterPolicy[]
   maxNameLength: number
   maxPDNameLength: number
   maxPDRoleReplicas: number

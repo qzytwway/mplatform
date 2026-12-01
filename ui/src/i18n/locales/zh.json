@@ -2309,52 +2309,27 @@
       },
       "modeBlockers": {
         "pdNotInstalled": "未安装 DisaggregatedSet",
-        "chatOnly": "需要对话模型"
+        "chatOnly": "需要对话模型",
+        "pdNeedsLLMD": "未安装 llm-d"
       },
       "group": "副本",
       "prefillReplicas": "Prefill 副本数",
       "decodeReplicas": "Decode 副本数",
-      "routerImage": "路由镜像",
-      "routerMissing": "路由不存在，无法在此伸缩。",
       "pdNameHint": "PD 服务名最多 {{max}} 个字符。",
       "nameHint": "不能与同命名空间已有服务名加“-数字”重名，例如已有 qwen 时不能叫 qwen-0。",
       "sharedSubdomainTitle": "该推理服务无法就绪",
       "sharedSubdomainDescription": "该推理服务创建于修复之前，其 LeaderWorkerSet 与对外 Service 同名，导致无法就绪。请删除后重建，或执行以下命令（会滚动重建所有副本）：",
-      "routerImageHints": {
-        "sglang": "留空则使用服务镜像，使路由与其转发的推理引擎版本一致。镜像需包含 sglang_router。",
-        "vllm": "留空则使用 {{image}}；vLLM 镜像不含路由。镜像需包含 vllm-router。"
-      },
-      "routerReplicas": "路由副本数",
-      "routerReplicasHint": "副本尽量分散到不同节点，单个节点故障时路由仍可提供服务。",
-      "routerPolicy": "路由策略",
-      "routerPolicies": {
-        "default": "路由默认 (cache_aware)",
-        "cache_aware": "缓存感知 (cache_aware)",
-        "power_of_two": "二选一 (power_of_two)",
-        "round_robin": "轮询 (round_robin)",
-        "random": "随机 (random)"
-      },
-      "routerPolicyHints": {
-        "default": "不设置 --policy，使用路由的默认策略 cache_aware。",
-        "cache_aware": "把前缀相同的请求发往已缓存该前缀的服务实例，负载不均时改为均衡负载。",
-        "power_of_two": "随机取两个服务实例，选负载较低的一个。",
-        "round_robin": "依次轮流选择服务实例。",
-        "random": "随机选择服务实例。"
-      },
       "roleImageHint": "留空则使用服务镜像。",
       "roleImagesDiffer": "Prefill 与 Decode 使用了不同的镜像。KV 传输要求两侧推理引擎版本一致。",
       "roleImagesMustMatchVLLM": "vLLM 下 Prefill 与 Decode 必须使用相同镜像，否则创建会被拒绝。",
-      "routerCacheWarning": "各路由副本的缓存树不共享，多于一个副本时缓存命中率会下降。",
       "routing": "请求路由",
       "routings": {
         "default": "Service 负载均衡",
-        "defaultPD": "引擎自带路由",
         "llm-d": "llm-d（InferencePool）"
       },
       "routingHints": {
         "default": "请求经服务的 Kubernetes Service 到达各副本的 Leader，按连接平均分配，不看请求内容。",
-        "defaultPD": "由引擎自带的路由（SGLang Router 或 vLLM Router）给 Prefill 和 Decode 配对，按上面的路由设置运行。",
-        "llm-d": "llm-d 路由（llm-d v1.0.0）把每个请求发给缓存了最多提示词前缀、负载最轻的服务器；PD 分离时同时挑选 Prefill 和 Decode 服务器。它的 InferencePool 登记了服务的全部服务 Pod。"
+        "llm-d": "llm-d 路由（llm-d v1.0.0）把每个请求发给缓存了最多提示词前缀、负载最轻的服务器；PD 分离时同时挑选 Prefill 和 Decode 服务器。它的 InferencePool 登记了服务的全部服务 Pod。PD 分离固定由它路由。"
       },
       "routingBlockers": {
         "noInferencePool": "未安装 llm-d"
@@ -2372,7 +2347,7 @@
       },
       "llmdRouterNote": "llm-d 路由只运行 1 个副本，这样它能看到所有服务器的缓存和负载。它重启时（例如修改配置后）请求会短暂失败。",
       "llmdRouterFixed": "llm-d 路由固定运行 1 个副本，不在这里伸缩。",
-      "llmdHostNetwork": "PD 分离的 llm-d 路由不能使用主机网络：否则能连到节点的任何人都可以借 Decode 旁的路由代理转发请求。请把 RDMA 网络改为“设备插件”。",
+      "llmdHostNetwork": "PD 分离的服务由 llm-d 路由，不能使用主机网络：否则能连到节点的任何人都可以借 Decode 旁的路由代理转发请求。请把 RDMA 网络改为“设备插件”。",
       "transferBackendNeedsRDMA": "Mooncake (RDMA) 需要 RDMA 网络。请在下方配置，或改用 Mooncake (TCP)。",
       "roleEnvHint": "每行一个 KEY=VALUE，追加在服务级环境变量之后；与服务级同名的变量以这里为准。",
       "inheritService": "沿用服务设置",
@@ -2390,7 +2365,7 @@
         "mooncake-tcp": "不需要 RDMA，任何网络都可用，但传输较慢。",
         "nixl": "需要镜像内置 NIXL，由 UCX 按网络情况选择 RDMA 或 TCP。"
       },
-      "transferBackendHintVLLM": "vLLM 使用其 NIXL 连接器传输 KV Cache，这是 vllm-router 对自动发现的 Pod 唯一支持的方式。官方 vLLM 镜像已内置 NIXL，由 UCX 按网络情况选择 RDMA 或 TCP。",
+      "transferBackendHintVLLM": "vLLM 使用其 NIXL 连接器传输 KV Cache，llm-d 的路由代理也按这种方式交接请求。官方 vLLM 镜像已内置 NIXL，由 UCX 按网络情况选择 RDMA 或 TCP。",
       "ucxTCPHint": "未配置 RDMA 网络时 UCX 走 TCP，仅适合功能验证或小模型，生产环境请配置 RDMA。可在环境变量中加入 UCX_TLS=tcp,cuda_copy，并调大 UCX_TCP_TX_SEG_SIZE 和 UCX_TCP_RX_SEG_SIZE（例如 256k）以加快传输。",
       "ibDevices": "RDMA 网卡",
       "ibDevicesHint": "可选，逗号分隔，例如 mlx5_0,mlx5_1。留空则自动检测。",
@@ -2446,7 +2421,7 @@
       },
       "scaleTitle": "伸缩推理服务",
       "scaleDescription": "设置副本数。每个副本都需要独占 GPU。",
-      "scaleDescriptionPD": "设置 Prefill、Decode 和路由的副本数。",
+      "scaleDescriptionPD": "设置 Prefill 和 Decode 的副本数。",
       "published": "已发布",
       "publish": "发布到网关",
       "unpublish": "取消发布",
@@ -2813,7 +2788,7 @@
     },
     "llmd": {
       "title": "llm-d",
-      "description": "可选组件。llm-d 把每个请求发给提示词缓存命中最多、负载最低的副本，PD 分离也由它来路由。安装它会在当前集群里添加 Gateway API 和 InferencePool 的资源定义，本身不运行任何程序。",
+      "description": "单机和多机服务可选，PD 分离必需。llm-d 把每个请求发给提示词缓存命中最多、负载最低的副本，PD 分离也由它来路由。安装它会在当前集群里添加 Gateway API 和 InferencePool 的资源定义，本身不运行任何程序。",
       "crdPresent": "当前集群已有其中一部分资源定义，但不是由本平台安装的。平台只安装缺少的部分，llm-d 路由会直接使用已有的定义。",
       "definedElsewhere": "当前集群已有这些资源定义，但不是由本平台安装的。llm-d 路由会直接使用它们，无需安装。",
       "installed": "llm-d 已安装",

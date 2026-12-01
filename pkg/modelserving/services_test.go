@@ -104,74 +104,45 @@ func TestScaleServiceHandler(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	req := parseTestRequest(t, pdBody())
 	tests := []struct {
-		name          string
-		body          string
-		withoutRouter bool
-		failUpdate    bool
-		failPatch     bool
-		status        int
-		wantError     string
-		calls         []string
-		prefill       int64
-		decode        int64
-		router        int32
+		name       string
+		body       string
+		failUpdate bool
+		status     int
+		wantError  string
+		calls      []string
+		prefill    int64
+		decode     int64
 	}{
 		{
-			name:    "scales prefill, decode and the router",
+			// routerReplicas is no longer a field, and is ignored like any other.
+			name:    "scales prefill and decode, and leaves the router at its single replica",
 			body:    `{"prefillReplicas":2,"decodeReplicas":3,"routerReplicas":2}`,
 			status:  http.StatusOK,
-			calls:   []string{"update", "patch"},
-			prefill: 2, decode: 3, router: 2,
-		},
-		{
-			name:    "leaves the router alone without routerReplicas",
-			body:    `{"prefillReplicas":2,"decodeReplicas":3}`,
-			status:  http.StatusOK,
 			calls:   []string{"update"},
-			prefill: 2, decode: 3, router: 1,
+			prefill: 2, decode: 3,
 		},
 		{
-			name:          "changes nothing when the router is missing",
-			body:          `{"prefillReplicas":2,"decodeReplicas":3,"routerReplicas":2}`,
-			withoutRouter: true,
-			status:        http.StatusBadRequest,
-			wantError:     "the router of this service is missing",
-			prefill:       1, decode: 1,
-		},
-		{
-			name:       "leaves the router alone when the update fails",
-			body:       `{"prefillReplicas":2,"decodeReplicas":3,"routerReplicas":2}`,
+			name:       "reports an update that fails",
+			body:       `{"prefillReplicas":2,"decodeReplicas":3}`,
 			failUpdate: true,
 			status:     http.StatusConflict,
 			wantError:  "the object has been modified",
 			calls:      []string{"update"},
-			prefill:    1, decode: 1, router: 1,
-		},
-		{
-			name:      "reports a router that failed to scale",
-			body:      `{"prefillReplicas":2,"decodeReplicas":3,"routerReplicas":2}`,
-			failPatch: true,
-			status:    http.StatusInternalServerError,
-			wantError: "prefill and decode were scaled, but scaling the router failed",
-			calls:     []string{"update", "patch"},
-			prefill:   2, decode: 3, router: 1,
+			prefill:    1, decode: 1,
 		},
 		{
 			name:      "rejects replicas over the cap",
-			body:      `{"prefillReplicas":101,"decodeReplicas":3,"routerReplicas":2}`,
+			body:      `{"prefillReplicas":101,"decodeReplicas":3}`,
 			status:    http.StatusBadRequest,
 			wantError: "must be at most 100",
-			prefill:   1, decode: 1, router: 1,
+			prefill:   1, decode: 1,
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			workload, err := buildDisaggregatedSet(&req, chatModel(), nil)
 			require.NoError(t, err)
-			objects := []client.Object{crdObject(lwsCRD), crdObject(disaggregatedSetCRD), workload}
-			if !tt.withoutRouter {
-				objects = append(objects, routerDeployment(t, &req))
-			}
+			objects := []client.Object{crdObject(lwsCRD), crdObject(disaggregatedSetCRD), workload, routerDeployment(t, &req)}
 			var calls []string
 			cs := newFakeClientSet(t, interceptor.Funcs{
 				Update: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.UpdateOption) error {
@@ -180,13 +151,6 @@ func TestScaleServiceHandler(t *testing.T) {
 						return apierrors.NewConflict(schema.GroupResource{Resource: "disaggregatedsets"}, obj.GetName(), errors.New("the object has been modified"))
 					}
 					return c.Update(ctx, obj, opts...)
-				},
-				Patch: func(ctx context.Context, c client.WithWatch, obj client.Object, patch client.Patch, opts ...client.PatchOption) error {
-					calls = append(calls, "patch")
-					if tt.failPatch {
-						return apierrors.NewInternalError(errors.New("etcd is down"))
-					}
-					return c.Patch(ctx, obj, patch, opts...)
 				},
 			}, objects...)
 			handler := &Handler{cm: testClusters{"test": cs}}
@@ -211,20 +175,16 @@ func TestScaleServiceHandler(t *testing.T) {
 			prefill, _, _ := unstructured.NestedInt64(specs[rolePrefill], "replicas")
 			decode, _, _ := unstructured.NestedInt64(specs[roleDecode], "replicas")
 			assert.Equal(t, []int64{tt.prefill, tt.decode}, []int64{prefill, decode})
-			if tt.withoutRouter {
-				return
-			}
 			var router appsv1.Deployment
 			require.NoError(t, cs.K8sClient.Get(ctx, types.NamespacedName{Namespace: "default", Name: "qwen-pd-router"}, &router))
-			assert.Equal(t, tt.router, *router.Spec.Replicas)
+			assert.Equal(t, int32(1), *router.Spec.Replicas)
 			if tt.status != http.StatusOK {
 				return
 			}
-			// The response shows the router as scaled, not as cached before.
 			var service inferenceService
 			require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &service))
 			for _, role := range service.Roles {
-				want := map[string]int32{rolePrefill: int32(tt.prefill), roleDecode: int32(tt.decode), roleRouter: tt.router}[role.Name]
+				want := map[string]int32{rolePrefill: int32(tt.prefill), roleDecode: int32(tt.decode), roleRouter: 1}[role.Name]
 				assert.Equal(t, want, role.Replicas, role.Name)
 			}
 		})

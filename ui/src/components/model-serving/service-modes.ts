@@ -60,6 +60,9 @@ export function modeBlocker(
   if (mode === 'single') return undefined
   if (mode === 'pd' && !status?.disaggregatedSet)
     return 'modelServing.services.modeBlockers.pdNotInstalled'
+  // The llm-d Router routes every PD service.
+  if (mode === 'pd' && !status?.inferencePool)
+    return 'modelServing.services.modeBlockers.pdNeedsLLMD'
   if (modelType === 'embedding')
     return 'modelServing.services.modeBlockers.chatOnly'
   return undefined

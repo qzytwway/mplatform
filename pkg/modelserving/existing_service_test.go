@@ -58,8 +58,6 @@ func TestGetServiceRequestOfAServiceWithoutItsRouter(t *testing.T) {
 	var got serviceRequest
 	require.NoError(t, json.Unmarshal([]byte(body), &got))
 	assert.Equal(t, int32(2), got.PD.Prefill.Replicas)
-	// As recorded: there is no router to read the scaled count from.
-	assert.Equal(t, int32(1), got.PD.RouterReplicas)
 }
 
 func TestGetServiceRequestOfAServiceFromBeforeRequestsWereRecorded(t *testing.T) {

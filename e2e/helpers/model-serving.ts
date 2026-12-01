@@ -16,19 +16,13 @@ import {
   type Pod,
 } from './kube'
 
-// Set by `make e2e-model-serving-run`, which builds these images and prepares
+// Set by `make e2e-model-serving-run`, which builds the image and prepares
 // the cluster these helpers expect: fake GPUs and RDMA NICs and the model
 // directory.
-const routerVersion = process.env.E2E_MS_ROUTER_VERSION || '0.3.2'
 export const modelServing = {
   enabled: process.env.MPLATFORM_E2E_MODEL_SERVING === 'true',
   engineImage:
     process.env.E2E_MS_ENGINE_IMAGE || 'mplatform-e2e/fake-engine:0.1',
-  routerImage:
-    process.env.E2E_MS_ROUTER_IMAGE ||
-    `mplatform-e2e/sglang-router:${routerVersion}`,
-  vllmRouterImage:
-    process.env.E2E_MS_VLLM_ROUTER_IMAGE || 'vllm/vllm-router:v0.1.17',
   modelDir: process.env.E2E_MS_MODEL_DIR || '/data/models/e2e-chat',
   namespace: process.env.E2E_MS_NAMESPACE || 'mplatform-ms-e2e',
 }
@@ -36,7 +30,6 @@ export const modelServing = {
 export const serviceLabel = 'model-serving.mplatform.io/service'
 export const roleLabel = 'model-serving.mplatform.io/role'
 export const workerIndexLabel = 'leaderworkerset.sigs.k8s.io/worker-index'
-export const bootstrapAnnotation = 'sglang.ai/bootstrap-port'
 export const multusAnnotation = 'k8s.v1.cni.cncf.io/networks'
 
 /** Lists the pods of a service, leaders first, by group. */
@@ -120,9 +113,6 @@ export interface ServiceRequest {
   pd?: {
     prefill: PDRole
     decode: PDRole
-    routerImage: string
-    routerReplicas?: number
-    routerPolicy?: string
     transferBackend?: 'mooncake' | 'mooncake-tcp' | 'nixl'
     ibDevices?: string
   }
@@ -135,6 +125,9 @@ export interface ServiceRequest {
   nodeSelector?: Record<string, string>
   tolerations?: Toleration[]
   priorityClassName?: string
+  // llm-d routes every pd service, whatever a request says.
+  routing?: 'llm-d'
+  llmd?: { eppImage?: string; proxyImage?: string; sidecarImage?: string }
 }
 
 export interface ServiceRole {
@@ -285,7 +278,6 @@ export class ModelServingAPI {
       replicas?: number
       prefillReplicas?: number
       decodeReplicas?: number
-      routerReplicas?: number
     }
   ) {
     return this.request.put(`${this.servicePath(namespace, name)}/scale`, {
@@ -460,6 +452,7 @@ function waitForNothingLeft(namespace: string, name: string) {
 }
 
 export const podMonitorCRD = 'podmonitors.monitoring.coreos.com'
+const inferencePoolCRD = 'inferencepools.inference.networking.k8s.io'
 
 export function leftoverObjects(namespace: string, name: string) {
   const kinds = [
@@ -473,6 +466,7 @@ export function leftoverObjects(namespace: string, name: string) {
     'leaderworkersets',
     'disaggregatedsets',
     ...(crdInstalled(podMonitorCRD) ? [podMonitorCRD] : []),
+    ...(crdInstalled(inferencePoolCRD) ? [inferencePoolCRD] : []),
   ]
   const byLabel = kubectl([
     'get',
@@ -705,87 +699,36 @@ export function postFromPod(
   ])
 }
 
-export interface RouterWorker {
-  url: string
-  type: 'prefill' | 'decode' | 'regular'
-  bootstrapPort: number | null
-  healthy: boolean | undefined
-}
-
 /**
- * Reads the workers the router discovered, through the service's Service, or
- * from one router pod when given.
+ * Sends a chat request through the Service of a pd service, from one of its
+ * prefill pods, until its llm-d router pairs a prefill and a decode server
+ * for it, and returns the reply.
  */
-export function routerWorkers(namespace: string, name: string, pod?: string) {
-  const raw = pod
-    ? kubectl([
-        'get',
-        '--raw',
-        `/api/v1/namespaces/${namespace}/pods/${pod}:8000/proxy/workers`,
-      ])
-    : serviceGet(namespace, name, '/workers')
-  const body = JSON.parse(raw) as {
-    workers: {
-      url: string
-      is_healthy?: boolean
-      bootstrap_port?: number | null
-      worker_type?:
-        string | Record<string, { bootstrap_port?: number | null } | undefined>
-    }[]
-  }
-  return body.workers.map((worker): RouterWorker => {
-    const type = JSON.stringify(worker.worker_type ?? '').toLowerCase()
-    const roles =
-      typeof worker.worker_type === 'object' ? worker.worker_type : undefined
-    const bootstrapPort =
-      worker.bootstrap_port ??
-      roles?.Prefill?.bootstrap_port ??
-      roles?.prefill?.bootstrap_port ??
-      null
-    return {
-      url: worker.url,
-      type: type.includes('prefill')
-        ? 'prefill'
-        : type.includes('decode')
-          ? 'decode'
-          : 'regular',
-      bootstrapPort,
-      healthy: worker.is_healthy,
-    }
-  })
-}
-
-/**
- * Waits until the router, or the given router pod, has discovered exactly
- * the given worker counts.
- */
-export function waitForRouterWorkers(
+export function waitForPDServing(
   namespace: string,
   name: string,
-  expected: { prefill: number; decode: number },
-  { timeout = 2 * minute, pod }: { timeout?: number; pod?: string } = {}
+  model: string,
+  { timeout = 2 * minute }: { timeout?: number } = {}
 ) {
   return waitFor(
-    `router ${pod ?? `of ${name}`} to discover ${expected.prefill} prefill and ${expected.decode} decode workers`,
+    `the llm-d router of ${name} to serve a request`,
     () => {
-      const workers = routerWorkers(namespace, name, pod)
-      const count = (type: RouterWorker['type']) =>
-        workers.filter((worker) => worker.type === type).length
-      if (
-        count('prefill') === expected.prefill &&
-        count('decode') === expected.decode &&
-        workers.every((worker) => worker.healthy !== false)
-      ) {
-        return workers
-      }
-      throw new Error(`router workers: ${JSON.stringify(workers)}`)
+      const [prefill] = servicePods(namespace, name, `${roleLabel}=prefill`)
+      return JSON.parse(
+        postFromPod(
+          namespace,
+          prefill.metadata.name,
+          `http://${name}.${namespace}.svc:8000/v1/chat/completions`,
+          {
+            model,
+            messages: [{ role: 'user', content: 'hello' }],
+            max_tokens: 4,
+          }
+        )
+      ) as { choices?: { message?: { content?: string } }[] }
     },
     { timeout, diagnose: () => describeServicePods(namespace, name) }
   )
-}
-
-export function podURL(pod: Pod, port = 8000) {
-  return `http://${pod.status.podIP}:${port}`
 }
 
 export function envOf(container: Container) {

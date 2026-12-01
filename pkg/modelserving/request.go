@@ -64,8 +64,8 @@ type serviceRequest struct {
 	ToolCallParser     string  `json:"toolCallParser"`
 	ReasoningParser    string  `json:"reasoningParser"`
 	// Routing is how requests reach the serving pods: empty for the
-	// OpenAI Service, or the engine's router under pd disaggregation; llm-d
-	// for the llm-d Router, whose images LLMD holds. Both are left out of
+	// OpenAI Service; llm-d for the llm-d Router, whose images LLMD holds
+	// and which always routes pd disaggregation. Both are left out of
 	// requests recorded without them.
 	Routing string       `json:"routing,omitempty"`
 	LLMD    *llmdRequest `json:"llmd,omitempty"`
@@ -97,13 +97,9 @@ type rdmaRequest struct {
 type pdRequest struct {
 	Prefill         pdRoleRequest `json:"prefill"`
 	Decode          pdRoleRequest `json:"decode"`
-	RouterImage     string        `json:"routerImage"`
 	TransferBackend string        `json:"transferBackend"`
 	// IBDevices names the HCAs Mooncake transfers over; empty lets it detect them.
-	IBDevices      string `json:"ibDevices"`
-	RouterReplicas int32  `json:"routerReplicas"`
-	// RouterPolicy picks prefill and decode servers; empty keeps the router's default.
-	RouterPolicy string `json:"routerPolicy"`
+	IBDevices string `json:"ibDevices"`
 }
 
 // pdRoleRequest sizes one pd role. Its extraArgs, env, nodeSelector and
@@ -122,25 +118,19 @@ type pdRoleRequest struct {
 	Tolerations  []corev1.Toleration `json:"tolerations"`
 }
 
-// scaleRequest leaves the router of a pd service as it is when RouterReplicas
-// is nil.
+// scaleRequest scales the roles of a service. The llm-d Router is not
+// scaled: it runs a single replica.
 type scaleRequest struct {
-	Replicas        int32  `json:"replicas"`
-	PrefillReplicas int32  `json:"prefillReplicas"`
-	DecodeReplicas  int32  `json:"decodeReplicas"`
-	RouterReplicas  *int32 `json:"routerReplicas"`
+	Replicas        int32 `json:"replicas"`
+	PrefillReplicas int32 `json:"prefillReplicas"`
+	DecodeReplicas  int32 `json:"decodeReplicas"`
 }
-
-// routerPolicies are --policy values that sglang_router.launch_router and
-// vllm-router both take.
-var routerPolicies = []string{"cache_aware", "power_of_two", "round_robin", "random"}
 
 // ListServiceOptions returns the engines and the limits requests are checked
 // against, which the service forms offer and enforce.
 func (h *Handler) ListServiceOptions(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{
 		"engines":           engines,
-		"routerPolicies":    routerPolicies,
 		"maxNameLength":     maxServiceNameLength,
 		"maxPDNameLength":   maxPDServiceNameLength,
 		"maxPDRoleReplicas": maxPDRoleReplicas,
@@ -317,26 +307,11 @@ func parsePDRequest(req serviceRequest) (serviceRequest, error) {
 	pd := pdRequest{
 		Prefill:         prefill,
 		Decode:          decode,
-		RouterImage:     cmp.Or(strings.TrimSpace(req.PD.RouterImage), defaultRouterImage(&req)),
 		TransferBackend: req.PD.TransferBackend,
 		IBDevices:       strings.TrimSpace(req.PD.IBDevices),
-		RouterReplicas:  req.PD.RouterReplicas,
-		RouterPolicy:    req.PD.RouterPolicy,
 	}
 	if err := validatePDRoles(req.engine(), req.Image, prefill, decode); err != nil {
 		return req, err
-	}
-	if _, err := reference.ParseNormalizedNamed(pd.RouterImage); err != nil {
-		return req, fmt.Errorf("pd.routerImage must be a valid image reference")
-	}
-	switch {
-	case pd.RouterReplicas == 0:
-		pd.RouterReplicas = 1
-	case pd.RouterReplicas < 0:
-		return req, fmt.Errorf("pd.routerReplicas must be at least 1")
-	}
-	if pd.RouterPolicy != "" && !slices.Contains(routerPolicies, pd.RouterPolicy) {
-		return req, fmt.Errorf("pd.routerPolicy must be one of %s", strings.Join(routerPolicies, ", "))
 	}
 	pd.TransferBackend, err = parseTransferBackend(req.engine(), pd.TransferBackend, req.RDMA)
 	if err != nil {
@@ -354,11 +329,6 @@ func parsePDRequest(req serviceRequest) (serviceRequest, error) {
 	req.GroupSize = 1
 	req.GPUCount = 0
 	return req, nil
-}
-
-// defaultRouterImage is the image a pd router runs unless one is given.
-func defaultRouterImage(req *serviceRequest) string {
-	return cmp.Or(req.engine().DefaultRouterImage, req.Image)
 }
 
 func parsePDRole(name string, body pdRoleRequest) (pdRoleRequest, error) {

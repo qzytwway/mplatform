@@ -10,7 +10,6 @@ import (
 	"github.com/stretchr/testify/require"
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
-	rbacv1 "k8s.io/api/rbac/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -439,7 +438,6 @@ func TestBuildDisaggregatedSetCrossNode(t *testing.T) {
 		// Service arguments come before the role's, which override them.
 		assert.Equal(t, []string{"--mem-fraction-static", "0.8", "--chunked-prefill-size", "16384"}, args[len(args)-4:])
 		assert.Equal(t, rolePrefill, pod.Labels[roleLabel])
-		assert.Equal(t, "8998", pod.Annotations[bootstrapAnnotation])
 		assert.Equal(t, resource.MustParse("4"), pod.Spec.Containers[0].Resources.Limits[gpuResource])
 	}
 	assertArgs(t, leader.Spec.Containers[0].Args, []string{"--host", "0.0.0.0", "--port", "8000"})
@@ -459,7 +457,6 @@ func TestBuildDisaggregatedSetCrossNode(t *testing.T) {
 	assert.NotContains(t, args, "--disaggregation-bootstrap-port")
 	assert.NotContains(t, args, "--nnodes")
 	assert.Equal(t, roleDecode, pod.Labels[roleLabel])
-	assert.Empty(t, pod.Annotations[bootstrapAnnotation])
 }
 
 func TestBuildDisaggregatedSetRoleOverrides(t *testing.T) {
@@ -565,23 +562,28 @@ func TestBuildDisaggregatedSetVLLM(t *testing.T) {
 		absent   []string
 		roleArgs []string
 		env      []corev1.EnvVar
+		port     int32
 	}{
 		{
 			role:     rolePrefill,
 			replicas: 2,
+			port:     servingPort,
 			want: [][]string{
 				{"/models/qwen", "--served-model-name", "qwen", "--host", "0.0.0.0", "--port", "8000"},
 				{"--tensor-parallel-size", "4"},
 				{"--kv-transfer-config", `{"kv_connector":"NixlConnector","kv_role":"kv_producer"}`},
 			},
 			roleArgs: []string{"--max-num-batched-tokens", "16384"},
-			env:      []corev1.EnvVar{{Name: nixlSideChannelHostEnv, ValueFrom: podIP}, {Name: "UCX_TLS", Value: "tcp,cuda_copy"}},
+			// llm-d's routing proxy reuses its connections to prefill servers.
+			env: []corev1.EnvVar{keepAliveEnv, {Name: nixlSideChannelHostEnv, ValueFrom: podIP}, {Name: "UCX_TLS", Value: "tcp,cuda_copy"}},
 		},
 		{
 			role:     roleDecode,
 			replicas: 3,
-			want:     [][]string{{"--kv-transfer-config", `{"kv_connector":"NixlConnector","kv_role":"kv_consumer"}`}},
-			absent:   []string{"--tensor-parallel-size"},
+			// The routing proxy takes the serving port in front of the engine.
+			port:   decodeEnginePort,
+			want:   [][]string{{"--kv-transfer-config", `{"kv_connector":"NixlConnector","kv_role":"kv_consumer"}`}},
+			absent: []string{"--tensor-parallel-size"},
 			// The role's own value replaces the pod address in place.
 			env: []corev1.EnvVar{{Name: nixlSideChannelHostEnv, Value: "10.0.0.5"}, {Name: "UCX_TLS", Value: "tcp,cuda_copy"}},
 		},
@@ -610,13 +612,11 @@ func TestBuildDisaggregatedSetVLLM(t *testing.T) {
 			assert.Equal(t, append([]string{"--max-model-len", "8192"}, tt.roleArgs...), container.Args[len(container.Args)-2-len(tt.roleArgs):])
 			assert.Equal(t, tt.env, container.Env)
 			assert.Equal(t, []corev1.ContainerPort{
-				{Name: "http", ContainerPort: servingPort},
+				{Name: "http", ContainerPort: tt.port},
 				{Name: "nixl", ContainerPort: nixlSideChannelPort},
 			}, container.Ports)
 			assert.NotNil(t, container.ReadinessProbe)
 			assert.Equal(t, tt.role, pod.Labels[roleLabel])
-			// vllm-router reads no SGLang bootstrap port.
-			assert.NotContains(t, pod.Annotations, bootstrapAnnotation)
 			assert.False(t, pod.Spec.HostNetwork)
 			assert.Nil(t, container.SecurityContext)
 		})
@@ -629,16 +629,6 @@ func TestBuildDisaggregatedSetVLLMOverRDMA(t *testing.T) {
 		rdma  rdmaRequest
 		check func(*testing.T, *corev1.PodTemplateSpec)
 	}{
-		{
-			name: "host network",
-			rdma: rdmaRequest{Mode: rdmaModeHost},
-			check: func(t *testing.T, pod *corev1.PodTemplateSpec) {
-				assert.True(t, pod.Spec.HostNetwork)
-				assert.Equal(t, &corev1.SecurityContext{Privileged: new(true)}, pod.Spec.Containers[0].SecurityContext)
-				// No annotations at all: neither Multus nor SGLang's bootstrap port.
-				assert.Nil(t, pod.Annotations)
-			},
-		},
 		{
 			name: "device plugin",
 			rdma: rdmaRequest{Mode: rdmaModeDevicePlugin, Resource: "rdma/hca", ResourceCount: 1, Networks: "default/rdma-net"},
@@ -664,7 +654,10 @@ func TestBuildDisaggregatedSetVLLMOverRDMA(t *testing.T) {
 				_, pod := groupPods(t, template)
 				tt.check(t, pod)
 				assertArgs(t, pod.Spec.Containers[0].Args, []string{"--kv-transfer-config"})
-				assert.Equal(t, nixlSideChannelHostEnv, pod.Spec.Containers[0].Env[0].Name)
+				assert.Contains(t, pod.Spec.Containers[0].Env, corev1.EnvVar{
+					Name:      nixlSideChannelHostEnv,
+					ValueFrom: &corev1.EnvVarSource{FieldRef: &corev1.ObjectFieldSelector{FieldPath: "status.podIP"}},
+				})
 			}
 		})
 	}
@@ -672,142 +665,13 @@ func TestBuildDisaggregatedSetVLLMOverRDMA(t *testing.T) {
 
 func routerDeployment(t *testing.T, req *serviceRequest) *appsv1.Deployment {
 	t.Helper()
-	objects := routerObjects(req)
-	require.Len(t, objects, 4)
-	router, ok := objects[3].(*appsv1.Deployment)
-	require.True(t, ok)
-	return router
-}
-
-func TestRouter(t *testing.T) {
-	tests := []struct {
-		name     string
-		edit     func(*serviceRequest)
-		replicas int32
-		policy   []string
-	}{
-		{name: "defaults", edit: func(*serviceRequest) {}, replicas: 1},
-		{
-			name:     "replicas and policy",
-			edit:     func(r *serviceRequest) { r.PD.RouterReplicas, r.PD.RouterPolicy = 3, "power_of_two" },
-			replicas: 3,
-			policy:   []string{"--policy", "power_of_two"},
-		},
+	for _, object := range llmdRouterObjects(req) {
+		if router, ok := object.(*appsv1.Deployment); ok {
+			return router
+		}
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			body := pdBody()
-			tt.edit(&body)
-			req := parseTestRequest(t, body)
-
-			router := routerDeployment(t, &req)
-
-			assert.Equal(t, "qwen-pd-router", router.Name)
-			assert.Equal(t, tt.replicas, *router.Spec.Replicas)
-			labels := map[string]string{managedByLabel: managedByValue, serviceLabel: "qwen-pd", roleLabel: roleRouter}
-			assert.Equal(t, labels, router.Spec.Template.Labels)
-			assert.Equal(t, []corev1.TopologySpreadConstraint{{
-				MaxSkew:           1,
-				TopologyKey:       corev1.LabelHostname,
-				WhenUnsatisfiable: corev1.ScheduleAnyway,
-				LabelSelector:     router.Spec.Selector,
-				MatchLabelKeys:    []string{"pod-template-hash"},
-			}}, router.Spec.Template.Spec.TopologySpreadConstraints)
-			container := router.Spec.Template.Spec.Containers[0]
-			assert.Equal(t, "lmsysorg/sglang-router:latest", container.Image)
-			// The SGLang router's tokenizer lookups on the hub fail at once
-			// instead of waiting on the network.
-			assert.Equal(t, []corev1.EnvVar{{Name: "HF_ENDPOINT", Value: "http://127.0.0.1:1"}}, container.Env)
-			assert.Equal(t, &corev1.HTTPGetAction{Path: "/readiness", Port: intstr.FromInt32(servingPort)}, container.ReadinessProbe.HTTPGet)
-			assert.Equal(t, &corev1.HTTPGetAction{Path: "/liveness", Port: intstr.FromInt32(servingPort)}, container.LivenessProbe.HTTPGet)
-			assert.Equal(t, corev1.ResourceList{
-				corev1.ResourceCPU:    resource.MustParse("100m"),
-				corev1.ResourceMemory: resource.MustParse("256Mi"),
-			}, container.Resources.Requests)
-			// The router only discovers group leaders, which serve HTTP.
-			assertArgs(t, container.Args,
-				[]string{"--pd-disaggregation", "--service-discovery", "--service-discovery-namespace", "default", "--service-discovery-port", "8000"},
-				[]string{"--prefill-selector", serviceLabel + "=qwen-pd", roleLabel + "=prefill", lwsWorkerIndexLabel + "=0"},
-				[]string{"--decode-selector", serviceLabel + "=qwen-pd", roleLabel + "=decode", lwsWorkerIndexLabel + "=0"},
-			)
-			if tt.policy == nil {
-				assert.NotContains(t, container.Args, "--policy")
-			} else {
-				assertArgs(t, container.Args, tt.policy)
-			}
-		})
-	}
-}
-
-func TestVLLMRouter(t *testing.T) {
-	tests := []struct {
-		name   string
-		edit   func(*serviceRequest)
-		image  string
-		policy []string
-	}{
-		{name: "defaults", edit: func(*serviceRequest) {}, image: vllmEngine.DefaultRouterImage},
-		{
-			name:   "image and policy",
-			edit:   func(r *serviceRequest) { r.PD.RouterImage, r.PD.RouterPolicy = "my/vllm-router:dev", "round_robin" },
-			image:  "my/vllm-router:dev",
-			policy: []string{"--policy", "round_robin"},
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			body := vllmPDBody()
-			tt.edit(&body)
-			req := parseTestRequest(t, body)
-
-			objects := routerObjects(&req)
-
-			require.Len(t, objects, 4)
-			account, ok := objects[0].(*corev1.ServiceAccount)
-			require.True(t, ok)
-			assert.Equal(t, "qwen-pd-router", account.Name)
-			role, ok := objects[1].(*rbacv1.Role)
-			require.True(t, ok)
-			assert.Equal(t, []rbacv1.PolicyRule{{APIGroups: []string{""}, Resources: []string{"pods"}, Verbs: []string{"get", "list", "watch"}}}, role.Rules)
-			binding, ok := objects[2].(*rbacv1.RoleBinding)
-			require.True(t, ok)
-			assert.Equal(t, rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "Role", Name: "qwen-pd-router"}, binding.RoleRef)
-			assert.Equal(t, []rbacv1.Subject{{Kind: rbacv1.ServiceAccountKind, Name: "qwen-pd-router", Namespace: "default"}}, binding.Subjects)
-
-			router := routerDeployment(t, &req)
-			assert.Equal(t, "qwen-pd-router", router.Spec.Template.Spec.ServiceAccountName)
-			assert.Equal(t, roleRouter, router.Spec.Template.Labels[roleLabel])
-			container := router.Spec.Template.Spec.Containers[0]
-			assert.Equal(t, tt.image, container.Image)
-			assert.Equal(t, []string{"vllm-router"}, container.Command)
-			// vllm-router loads no tokenizer for the workers it discovers.
-			assert.Empty(t, container.Env)
-			service := serviceLabel + "=qwen-pd"
-			leader := lwsWorkerIndexLabel + "=0"
-			assert.Equal(t, append([]string{
-				"--vllm-pd-disaggregation", "--kv-connector", "nixl",
-				"--service-discovery", "--service-discovery-namespace", "default", "--service-discovery-port", "8000",
-				"--prefill-selector", service, roleLabel + "=prefill", leader,
-				"--decode-selector", service, roleLabel + "=decode", leader,
-				// vllm-router listens on 127.0.0.1 unless told otherwise.
-				"--host", "0.0.0.0", "--port", "8000",
-			}, tt.policy...), container.Args)
-			assert.Equal(t, []corev1.ContainerPort{{Name: "http", ContainerPort: servingPort}}, container.Ports)
-			assert.Equal(t, &corev1.HTTPGetAction{Path: "/readiness", Port: intstr.FromInt32(servingPort)}, container.ReadinessProbe.HTTPGet)
-			assert.Equal(t, &corev1.HTTPGetAction{Path: "/liveness", Port: intstr.FromInt32(servingPort)}, container.LivenessProbe.HTTPGet)
-		})
-	}
-}
-
-func TestSGLangRouterKeepsItsCommand(t *testing.T) {
-	req := parseTestRequest(t, pdBody())
-
-	container := routerDeployment(t, &req).Spec.Template.Spec.Containers[0]
-
-	assert.Equal(t, []string{"python3", "-m", "sglang_router.launch_router"}, container.Command)
-	assert.Equal(t, "--pd-disaggregation", container.Args[0])
-	assert.NotContains(t, container.Args, "--vllm-pd-disaggregation")
-	assert.NotContains(t, container.Args, "--kv-connector")
+	require.Fail(t, "the service has no router")
+	return nil
 }
 
 func TestBuildServiceSelectsServingPods(t *testing.T) {
@@ -864,21 +728,6 @@ func TestHostNetworkWorkersServeOnTheDeclaredPort(t *testing.T) {
 			assert.Nil(t, container.ReadinessProbe)
 		})
 	}
-
-	t.Run("pd prefill workers", func(t *testing.T) {
-		body := pdBody()
-		body.RDMA = &rdmaRequest{Mode: rdmaModeHost}
-		body.PD.Prefill.GroupSize = 2
-		req := parseTestRequest(t, body)
-
-		workload, err := buildDisaggregatedSet(&req, chatModel(), nil)
-
-		require.NoError(t, err)
-		_, template := pdRoleTemplate(t, workload, rolePrefill)
-		_, worker := groupPods(t, template)
-		assert.Equal(t, declared, worker.Spec.Containers[0].Ports)
-		assertArgs(t, worker.Spec.Containers[0].Args, []string{"--host", "0.0.0.0", "--port", "8000"}, []string{"--disaggregation-mode", "prefill"})
-	})
 }
 
 func TestWorkloadAnnotations(t *testing.T) {
@@ -887,7 +736,7 @@ func TestWorkloadAnnotations(t *testing.T) {
 	pdTCP := pdBody()
 	pdTCP.RDMA, pdTCP.PD.TransferBackend = nil, transferMooncakeTCP
 	pdRDMA := pdBody()
-	pdRDMA.PD.IBDevices, pdRDMA.PD.RouterPolicy = "mlx5_0", "cache_aware"
+	pdRDMA.PD.IBDevices = "mlx5_0"
 	vllmPD := vllmPDBody()
 	vllmPD.PD.IBDevices = "mlx5_0"
 	tests := []struct {
@@ -900,17 +749,17 @@ func TestWorkloadAnnotations(t *testing.T) {
 		{
 			name: "pd over tcp keeps unset settings",
 			body: pdTCP,
-			want: map[string]string{rdmaAnnotation: rdmaModeNone, transferBackendAnnotation: transferMooncakeTCP, ibDevicesAnnotation: "", routerPolicyAnnotation: ""},
+			want: map[string]string{rdmaAnnotation: rdmaModeNone, transferBackendAnnotation: transferMooncakeTCP, ibDevicesAnnotation: ""},
 		},
 		{
 			name: "pd over rdma",
 			body: pdRDMA,
-			want: map[string]string{rdmaAnnotation: rdmaModeDevicePlugin, transferBackendAnnotation: transferMooncake, ibDevicesAnnotation: "mlx5_0", routerPolicyAnnotation: "cache_aware"},
+			want: map[string]string{rdmaAnnotation: rdmaModeDevicePlugin, transferBackendAnnotation: transferMooncake, ibDevicesAnnotation: "mlx5_0"},
 		},
 		{
 			name: "vllm pd records nixl",
 			body: vllmPD,
-			want: map[string]string{rdmaAnnotation: rdmaModeNone, transferBackendAnnotation: transferNIXL, ibDevicesAnnotation: "", routerPolicyAnnotation: ""},
+			want: map[string]string{rdmaAnnotation: rdmaModeNone, transferBackendAnnotation: transferNIXL, ibDevicesAnnotation: ""},
 		},
 	}
 	for _, tt := range tests {
@@ -922,7 +771,7 @@ func TestWorkloadAnnotations(t *testing.T) {
 			require.NoError(t, err)
 			annotations := meta.Annotations
 			assert.Equal(t, req.Mode, annotations[modeAnnotation])
-			for _, key := range []string{rdmaAnnotation, transferBackendAnnotation, ibDevicesAnnotation, routerPolicyAnnotation} {
+			for _, key := range []string{rdmaAnnotation, transferBackendAnnotation, ibDevicesAnnotation} {
 				want, ok := tt.want[key]
 				got, found := annotations[key]
 				assert.Equal(t, ok, found, key)
@@ -949,30 +798,6 @@ func TestWorkloadRecordsItsRequest(t *testing.T) {
 		req := parseTestRequest(t, body)
 
 		assert.Equal(t, req, recorded(t, &req))
-	})
-
-	t.Run("a defaulted router image follows the service image", func(t *testing.T) {
-		body := pdBody()
-		body.PD.RouterImage = ""
-		req := parseTestRequest(t, body)
-		require.Equal(t, req.Image, req.PD.RouterImage)
-
-		got := recorded(t, &req)
-
-		assert.Empty(t, got.PD.RouterImage)
-		got.Image = "my/sglang:next"
-		edited := parseTestRequest(t, got)
-		assert.Equal(t, "my/sglang:next", edited.PD.RouterImage)
-		// The parsed request itself is left as it was.
-		assert.Equal(t, req.Image, req.PD.RouterImage)
-	})
-
-	t.Run("a router image of its own is kept", func(t *testing.T) {
-		body := pdBody()
-		body.PD.RouterImage = "my/router:1"
-		req := parseTestRequest(t, body)
-
-		assert.Equal(t, "my/router:1", recorded(t, &req).PD.RouterImage)
 	})
 }
 

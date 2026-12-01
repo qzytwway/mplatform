@@ -1,5 +1,7 @@
 # Route Inference Services with llm-d's standalone router
 
+> [ADR 0002](0002-llm-d-only-pd-and-gateway-pools.md) reverses three of these decisions: the Engine routers are gone, the Gateway reads the InferencePool of a Published service, and the endpoint picker serves plaintext. The rest stands.
+
 In November we chose vllm-router over llm-d for vLLM PD disaggregation: llm-d needed the Gateway API Inference Extension, an endpoint picker and a decode sidecar next to a Higress gateway, which looked like too large a change. llm-d 1.0 (October 2026) runs its router standalone, an endpoint picker and an Envoy proxy in one pod, and its PD guide runs on the same LWS DisaggregatedSet the platform already uses. So llm-d is now a second Routing an Inference Service can choose at creation. The Engine routers stay the default, and Routing cannot change on edit.
 
 ## Decisions

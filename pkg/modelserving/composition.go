@@ -49,8 +49,7 @@ func routeCompanion(workload *unstructured.Unstructured) companion {
 
 // serviceCompanions are every companion an Inference Service may have, in
 // the order they are deleted, the reverse of creation:
-//   - the router with its RBAC objects, under PD disaggregation or llm-d
-//     routing;
+//   - the llm-d Router with its RBAC objects, under llm-d routing;
 //   - the Gateway route, only once Published;
 //   - the OpenAI Service, always;
 //   - the object storage Secret, only for s3 models;
@@ -96,11 +95,8 @@ func buildServiceObjects(req *serviceRequest, served *model.ServedModel, storage
 		objects = append(objects, reference)
 	}
 	objects = append(objects, buildService(req))
-	switch {
-	case req.routedByLLMD():
+	if req.routedByLLMD() {
 		objects = append(objects, llmdRouterObjects(req)...)
-	case req.Mode == modePD:
-		objects = append(objects, routerObjects(req)...)
 	}
 	build := buildLeaderWorkerSet
 	if req.Mode == modePD {
