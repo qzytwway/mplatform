@@ -144,22 +144,21 @@ func findWorkload(ctx context.Context, cs *cluster.ClientSet, namespace, name st
 
 // loadService resolves the cluster and the service named in the route,
 // writing the error response when either is missing.
-func (h *Handler) loadService(c *gin.Context) (*cluster.ClientSet, *unstructured.Unstructured, string, bool) {
+func (h *Handler) loadService(c *gin.Context) (*cluster.ClientSet, *existingService, bool) {
 	cs, err := h.cm.GetClientSet(c.Param("cluster"))
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-		return nil, nil, "", false
+		return nil, nil, false
 	}
-	workload, crd, err := findWorkload(c.Request.Context(), cs, c.Param("namespace"), c.Param("name"))
-	if err != nil {
+	existing, err := findService(c.Request.Context(), cs, c.Param("namespace"), c.Param("name"))
+	if errors.Is(err, ErrServiceNotFound) {
+		c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
+		return nil, nil, false
+	} else if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-		return nil, nil, "", false
+		return nil, nil, false
 	}
-	if workload == nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "inference service not found"})
-		return nil, nil, "", false
-	}
-	return cs, workload, crd, true
+	return cs, existing, true
 }
 
 func (h *Handler) GetService(c *gin.Context) {
@@ -185,19 +184,11 @@ var ErrServiceNotFound = errors.New("inference service not found")
 // GetServiceDetail describes an inference service as its detail page shows
 // it, returning ErrServiceNotFound when there is no such service.
 func GetServiceDetail(ctx context.Context, cs *cluster.ClientSet, namespace, name string) (*ServiceDetail, error) {
-	workload, _, err := findWorkload(ctx, cs, namespace, name)
+	existing, err := findService(ctx, cs, namespace, name)
 	if err != nil {
 		return nil, err
 	}
-	if workload == nil {
-		return nil, ErrServiceNotFound
-	}
-	var router *appsv1.Deployment
-	if hasRouter(workload) {
-		if router, err = getRouter(ctx, cs, workload); err != nil {
-			return nil, err
-		}
-	}
+	workload, router := existing.workload, existing.router
 	service, err := describeService(ctx, cs, workload, router)
 	if err != nil {
 		return nil, err
@@ -484,10 +475,11 @@ func createErrorStatus(err error) int {
 }
 
 func (h *Handler) ScaleService(c *gin.Context) {
-	cs, workload, crd, ok := h.loadService(c)
+	cs, existing, ok := h.loadService(c)
 	if !ok {
 		return
 	}
+	workload, crd := existing.workload, existing.crd
 	var req scaleRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
@@ -503,14 +495,11 @@ func (h *Handler) ScaleService(c *gin.Context) {
 		return
 	}
 	ctx := c.Request.Context()
-	// Look the router up first so a missing one fails before anything changes.
+	// A missing router fails before anything changes. router stays nil
+	// unless it is scaled too.
 	var router *appsv1.Deployment
 	if req.RouterReplicas != nil && isDisaggregated(workload) {
-		if router, err = getRouter(ctx, cs, workload); err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-			return
-		}
-		if router == nil {
+		if router = existing.router; router == nil {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "the router of this service is missing"})
 			return
 		}
@@ -571,10 +560,11 @@ func scaleWorkload(workload *unstructured.Unstructured, req *scaleRequest) (*uns
 }
 
 func (h *Handler) DeleteService(c *gin.Context) {
-	cs, workload, crd, ok := h.loadService(c)
+	cs, existing, ok := h.loadService(c)
 	if !ok {
 		return
 	}
+	workload, crd := existing.workload, existing.crd
 	err := deleteServiceObjects(c.Request.Context(), cs, workload)
 	recordHistory(c, cs, crd, "delete", workload, nil, err)
 	if err != nil {

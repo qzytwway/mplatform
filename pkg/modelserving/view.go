@@ -72,12 +72,9 @@ type ServiceDetail struct {
 // describeWorkload reports a LeaderWorkerSet or DisaggregatedSet as an
 // inference service, reading the pd roles' state from the cluster.
 func describeWorkload(ctx context.Context, cs *cluster.ClientSet, workload *unstructured.Unstructured) (inferenceService, error) {
-	var router *appsv1.Deployment
-	if hasRouter(workload) {
-		var err error
-		if router, err = getRouter(ctx, cs, workload); err != nil {
-			return inferenceService{}, err
-		}
+	router, err := getRouter(ctx, cs, workload)
+	if err != nil {
+		return inferenceService{}, err
 	}
 	return describeService(ctx, cs, workload, router)
 }

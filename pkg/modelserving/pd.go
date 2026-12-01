@@ -160,8 +160,12 @@ func routerArgs(req *serviceRequest) []string {
 	return args
 }
 
-// getRouter returns the router of a pd service, or nil when it has none.
+// getRouter returns the router of an Inference Service: nil for a service
+// that runs none, and for one whose router is missing.
 func getRouter(ctx context.Context, cs *cluster.ClientSet, workload *unstructured.Unstructured) (*appsv1.Deployment, error) {
+	if !hasRouter(workload) {
+		return nil, nil
+	}
 	var router appsv1.Deployment
 	key := types.NamespacedName{Namespace: workload.GetNamespace(), Name: workload.GetName() + routerSuffix}
 	if err := cs.K8sClient.Get(ctx, key, &router); apierrors.IsNotFound(err) {

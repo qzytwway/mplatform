@@ -57,10 +57,11 @@ func keepReplicas(req *serviceRequest, workload *unstructured.Unstructured, rout
 // from. It is kept apart from the service detail, which masks sensitive
 // values that the form must show.
 func (h *Handler) GetServiceRequest(c *gin.Context) {
-	cs, workload, _, ok := h.loadService(c)
+	_, existing, ok := h.loadService(c)
 	if !ok {
 		return
 	}
+	workload := existing.workload
 	req, err := storedRequest(workload)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
@@ -70,14 +71,7 @@ func (h *Handler) GetServiceRequest(c *gin.Context) {
 		c.JSON(http.StatusConflict, gin.H{"error": notEditable})
 		return
 	}
-	var router *appsv1.Deployment
-	if req.runsRouter() {
-		if router, err = getRouter(c.Request.Context(), cs, workload); err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-			return
-		}
-	}
-	keepReplicas(req, workload, router)
+	keepReplicas(req, workload, existing.router)
 	c.JSON(http.StatusOK, req)
 }
 
@@ -85,10 +79,11 @@ func (h *Handler) GetServiceRequest(c *gin.Context) {
 // namespace, runtime, mode and model stay; replicas stay as scaled. The
 // workload rolls its groups over to the new templates.
 func (h *Handler) UpdateService(c *gin.Context) {
-	cs, workload, crd, ok := h.loadService(c)
+	cs, existing, ok := h.loadService(c)
 	if !ok {
 		return
 	}
+	workload, crd, router := existing.workload, existing.crd, existing.router
 	req, served, storage, status, err := parseEdit(c, workload)
 	if err != nil {
 		c.JSON(status, gin.H{"error": err.Error()})
@@ -99,17 +94,10 @@ func (h *Handler) UpdateService(c *gin.Context) {
 		c.JSON(status, gin.H{"error": err.Error()})
 		return
 	}
-	// Look the router up first so a missing one fails before anything changes.
-	var router *appsv1.Deployment
-	if req.runsRouter() {
-		if router, err = getRouter(ctx, cs, workload); err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-			return
-		}
-		if router == nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "the router of this service is missing"})
-			return
-		}
+	// A missing router fails before anything changes.
+	if req.runsRouter() && router == nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "the router of this service is missing"})
+		return
 	}
 	keepReplicas(&req, workload, router)
 	objects, built, err := buildServiceObjects(&req, served, storage)

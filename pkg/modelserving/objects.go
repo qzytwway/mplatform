@@ -24,13 +24,11 @@ type ServiceObject struct {
 // the StatefulSets and ReplicaSets these own, directly or through a leader
 // Pod, which owns the worker StatefulSet of its group.
 func ServiceObjects(ctx context.Context, cs *cluster.ClientSet, namespace, name string) ([]ServiceObject, error) {
-	workload, _, err := findWorkload(ctx, cs, namespace, name)
+	existing, err := findService(ctx, cs, namespace, name)
 	if err != nil {
 		return nil, err
 	}
-	if workload == nil {
-		return nil, ErrServiceNotFound
-	}
+	workload, router := existing.workload, existing.router
 	objects := []ServiceObject{{Kind: workload.GetKind(), Name: name}}
 	owners := map[types.UID]bool{workload.GetUID(): true}
 	if isDisaggregated(workload) {
@@ -45,15 +43,9 @@ func ServiceObjects(ctx context.Context, cs *cluster.ClientSet, namespace, name 
 			owners[child.GetUID()] = true
 		}
 	}
-	if hasRouter(workload) {
-		router, err := getRouter(ctx, cs, workload)
-		if err != nil {
-			return nil, err
-		}
-		if router != nil {
-			objects = append(objects, ServiceObject{Kind: "Deployment", Name: router.Name})
-			owners[router.UID] = true
-		}
+	if router != nil {
+		objects = append(objects, ServiceObject{Kind: "Deployment", Name: router.Name})
+		owners[router.UID] = true
 	}
 
 	var statefulSets appsv1.StatefulSetList

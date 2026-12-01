@@ -69,10 +69,11 @@ func (h *Handler) PublishService(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "published is required"})
 		return
 	}
-	cs, workload, crd, ok := h.loadService(c)
+	cs, existing, ok := h.loadService(c)
 	if !ok {
 		return
 	}
+	workload, crd := existing.workload, existing.crd
 	ctx := c.Request.Context()
 	updated, err := clusterGateway{cs}.setPublished(ctx, c.MustGet("user").(model.User).ID, crd, workload, *req.Published)
 	if err != nil {
