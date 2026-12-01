@@ -13,8 +13,6 @@ import {
   useGPUNodes,
   useModelServingStatus,
   useServedModels,
-  type DeploymentMode,
-  type Engine,
   type GPUMode,
   type InferenceRuntime,
   type InferenceServicePreview,
@@ -47,19 +45,21 @@ import { NamespaceSelector } from '@/components/selector/namespace-selector'
 import { ServiceEngineFields } from './service-engine-fields'
 import {
   ANY_NODE,
-  defaultImage,
-  defaultTransferBackend,
   requestFromFormValues,
-  type NetworkValues,
   type ServiceFormValues,
   type VGPUMemoryUnit,
 } from './service-form'
-import { ServiceModeFields } from './service-mode-fields'
 import {
-  modeBlocker,
-  pdRoleImagesDiffer,
-  routingBlocker,
-} from './service-modes'
+  changeEngine,
+  changeGPUType,
+  changeMode,
+  changeModel,
+  changeNetwork,
+  isIncomplete,
+  llmdOnHostNetwork,
+} from './service-form-changes'
+import { ServiceModeFields } from './service-mode-fields'
+import { modeBlocker, routingBlocker } from './service-modes'
 import { ServiceNetworkFields } from './service-network-fields'
 import { ServicePreviewDialog } from './service-preview-dialog'
 import { ServiceRoutingFields } from './service-routing-fields'
@@ -114,98 +114,14 @@ export function ServiceConfigForm({
     models?.items.find((model) => String(model.id) === id)?.type
   const modelType = modelTypeOf(values.modelId)
   const hamiInstalled = !!gpuComponents?.hami.installed
-  // The backend rejects it; the PD fields say why.
-  const roleImagesDiffer =
-    mode === 'pd' && engine.pdSameImage && pdRoleImagesDiffer(modeValues, image)
   const modeNodes = gpuNodes?.items.filter((node) => node.mode === gpuType)
   const gpuCountLabel =
     gpuType === 'vgpu'
       ? t('modelServing.services.vgpuCount')
       : t('modelServing.services.gpuCount')
 
-  // A node serves either whole GPUs or vGPUs.
-  const handleGpuTypeChange = (value: string) =>
-    set({
-      gpuType: value as GPUMode,
-      nodeName: ANY_NODE,
-      ...(value === 'vgpu' && Number(values.gpuCount) < 1 && { gpuCount: '1' }),
-    })
-
-  // The image follows the default of the Engine and mode until it is edited.
-  const imageFor = (nextEngine: Engine, nextMode: DeploymentMode) =>
-    image === defaultImage(engine, mode)
-      ? defaultImage(nextEngine, nextMode)
-      : image
-
-  const handleModeChange = (next: DeploymentMode) =>
-    set({ mode: next, image: imageFor(engine, next) })
-
-  // Some Engines run each PD replica on one node, so switching to one drops
-  // groups of several nodes. Engines name their parsers differently.
-  const handleRuntimeChange = (value: string) => {
-    const next = engineOf(value as InferenceRuntime)
-    set({
-      runtime: next.name,
-      image: imageFor(next, mode),
-      toolCallParser: '',
-      reasoningParser: '',
-      modeValues: {
-        ...modeValues,
-        transferBackend: defaultTransferBackend(
-          next,
-          values.networkValues.rdma
-        ),
-        ...(next.pdSingleNode && {
-          prefill: { ...modeValues.prefill, groupSize: '1' },
-          decode: { ...modeValues.decode, groupSize: '1' },
-        }),
-      },
-    })
-  }
-
-  // The transfer backend follows RDMA being turned on or off, unless another
-  // one than the default was chosen.
-  const handleNetworkChange = (networkValues: NetworkValues) => {
-    const followsRDMA =
-      modeValues.transferBackend ===
-      defaultTransferBackend(engine, values.networkValues.rdma)
-    set({
-      networkValues,
-      ...(followsRDMA && {
-        modeValues: {
-          ...modeValues,
-          transferBackend: defaultTransferBackend(engine, networkValues.rdma),
-        },
-      }),
-    })
-  }
-
-  const handleModelChange = (id: string) =>
-    set({
-      modelId: id,
-      ...(modeBlocker(mode, modelTypeOf(id), status) && {
-        mode: 'single',
-        image: imageFor(engine, 'single'),
-      }),
-      // Their fields are hidden; the backend rejects them.
-      ...(modelTypeOf(id) === 'embedding' && {
-        toolCallParser: '',
-        reasoningParser: '',
-      }),
-      ...(routingBlocker(modelTypeOf(id), status) && { routing: 'default' }),
-    })
-
-  // The backend rejects it; the routing fields say why.
-  const llmdOnHostNetwork =
-    mode === 'pd' &&
-    values.routing === 'llm-d' &&
-    values.networkValues.rdma === 'host'
+  const hostNetworkConflict = llmdOnHostNetwork(values)
   const detailPath = MODEL_SERVING_PATHS.service(values.namespace, values.name)
-  const incomplete =
-    !values.modelId ||
-    !values.namespace ||
-    roleImagesDiffer ||
-    llmdOnHostNetwork
 
   const save = async () => {
     if (!currentCluster) return
@@ -324,7 +240,11 @@ export function ServiceConfigForm({
               </HintLabel>
               <Select
                 value={values.modelId}
-                onValueChange={handleModelChange}
+                onValueChange={(id) =>
+                  setValues(
+                    changeModel(values, engine, id, modelTypeOf(id), status)
+                  )
+                }
                 disabled={editing}
               >
                 <SelectTrigger id="inference-model" className="w-full">
@@ -353,7 +273,15 @@ export function ServiceConfigForm({
               </HintLabel>
               <Select
                 value={runtime}
-                onValueChange={handleRuntimeChange}
+                onValueChange={(name) =>
+                  setValues(
+                    changeEngine(
+                      values,
+                      engine,
+                      engineOf(name as InferenceRuntime)
+                    )
+                  )
+                }
                 disabled={editing}
               >
                 <SelectTrigger id="inference-runtime" className="w-full">
@@ -381,7 +309,9 @@ export function ServiceConfigForm({
             </div>
             <ServiceModeFields
               mode={mode}
-              onModeChange={handleModeChange}
+              onModeChange={(next) =>
+                setValues(changeMode(values, engine, next))
+              }
               blockers={{
                 single: undefined,
                 multi: modeBlocker('multi', modelType, status),
@@ -414,7 +344,7 @@ export function ServiceConfigForm({
                 defaults={options.llmd}
                 blocker={routingBlocker(modelType, status)}
                 inferencePoolManifest={status?.inferencePoolManifest}
-                hostNetworkConflict={llmdOnHostNetwork}
+                hostNetworkConflict={hostNetworkConflict}
                 editing={editing}
               />
             </div>
@@ -432,7 +362,12 @@ export function ServiceConfigForm({
                 >
                   {t('modelServing.services.gpuType')}
                 </HintLabel>
-                <Select value={gpuType} onValueChange={handleGpuTypeChange}>
+                <Select
+                  value={gpuType}
+                  onValueChange={(next) =>
+                    setValues(changeGPUType(values, next as GPUMode))
+                  }
+                >
                   <SelectTrigger id="inference-gpu-type" className="w-full">
                     <SelectValue />
                   </SelectTrigger>
@@ -586,7 +521,9 @@ export function ServiceConfigForm({
               <div className="grid grid-cols-4 gap-4">
                 <ServiceNetworkFields
                   values={values.networkValues}
-                  onValuesChange={handleNetworkChange}
+                  onValuesChange={(networkValues) =>
+                    setValues(changeNetwork(values, engine, networkValues))
+                  }
                 />
               </div>
             </FormGroup>
@@ -678,7 +615,9 @@ export function ServiceConfigForm({
         </Button>
         <Button
           type="submit"
-          disabled={isSubmitting || isPreviewing || incomplete}
+          disabled={
+            isSubmitting || isPreviewing || isIncomplete(values, engine)
+          }
         >
           {editing
             ? isSubmitting
