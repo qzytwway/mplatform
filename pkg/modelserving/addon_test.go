@@ -173,6 +173,15 @@ func helmRelease(t *testing.T, namespace, name string) *release.Release {
 	return rel
 }
 
+// installedVersionJSON is the chart version an installed Add-on's status
+// reports of its release, apart from the local chart's.
+func installedVersionJSON(installed bool) string {
+	if !installed {
+		return ""
+	}
+	return fmt.Sprintf(`"version":%q,`, addonChartVersion)
+}
+
 func TestLWSAddonRoutes(t *testing.T) {
 	setupAddonDB(t, addonChart(lwsChartName, addonChartVersion, ""))
 	useMemoryHelm(t)
@@ -182,8 +191,8 @@ func TestLWSAddonRoutes(t *testing.T) {
 	const route = "/clusters/:cluster/lws"
 	const statusRoute = "/clusters/:cluster/status"
 	statusJSON := func(installed bool) string {
-		return fmt.Sprintf(`{"lws":true,"disaggregatedSet":false,"installed":%t,"chart":%s,"inferencePool":false,"rdmaResource":""}`,
-			installed, chartStatusJSON(lwsChartName, testedLWSVersion))
+		return fmt.Sprintf(`{"lws":true,"disaggregatedSet":false,"installed":%t,%s"chart":%s,"inferencePool":false,"rdmaResource":""}`,
+			installed, installedVersionJSON(installed), chartStatusJSON(lwsChartName, testedLWSVersion))
 	}
 
 	code, body := callAddon(t, cs, http.MethodGet, statusRoute, "", (*Handler).GetStatus)
@@ -221,7 +230,7 @@ func TestFluidAddonRoutes(t *testing.T) {
 	cs := fakeClientSet(t, crdObject(fluidDatasetCRD), dataset)
 	const route = "/clusters/:cluster/fluid"
 	statusJSON := func(installed bool) string {
-		return fmt.Sprintf(`{"crd":true,"installed":%t,"chart":%s}`, installed, chartStatusJSON(fluidChartName, testedFluidVersion))
+		return fmt.Sprintf(`{"crd":true,"installed":%t,%s"chart":%s}`, installed, installedVersionJSON(installed), chartStatusJSON(fluidChartName, testedFluidVersion))
 	}
 
 	code, body := callAddon(t, cs, http.MethodGet, route, "", (*Handler).GetFluid)
@@ -273,7 +282,7 @@ func TestLLMDAddonRoutes(t *testing.T) {
 	cs := fakeClientSet(t)
 	const route = "/clusters/:cluster/llmd"
 	statusJSON := func(defined, installed bool) string {
-		return fmt.Sprintf(`{"gatewayAPI":false,"inferencePool":%t,"installed":%t,"chart":%s}`, defined, installed, chartStatusJSON(llmdChartName, testedLLMDVersion))
+		return fmt.Sprintf(`{"gatewayAPI":false,"inferencePool":%t,"installed":%t,%s"chart":%s}`, defined, installed, installedVersionJSON(installed), chartStatusJSON(llmdChartName, testedLLMDVersion))
 	}
 	everySet := map[string]any{"gatewayAPI": map[string]any{"install": true}, "inferencePool": map[string]any{"install": true}}
 

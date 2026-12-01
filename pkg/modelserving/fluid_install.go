@@ -110,7 +110,7 @@ func (h *Handler) GetFluid(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
-	installed, err := fluidRelease.installed(cs)
+	installed, err := installedComponent(cs, fluidRelease)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
@@ -120,7 +120,7 @@ func (h *Handler) GetFluid(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"crd": crd, "installed": installed, "chart": chart})
+	c.JSON(http.StatusOK, withRelease(gin.H{"crd": crd, "chart": chart}, installed))
 }
 
 func (h *Handler) InstallFluid(c *gin.Context) { h.install(c, fluidAddon) }

@@ -21,7 +21,7 @@ export function FluidCard() {
       name="fluid"
       installed={status.installed}
       chart={status.chart}
-      version={status.chart.version}
+      version={status.version}
       resourceName="Fluid"
       install={() => installFluid(currentCluster)}
       uninstall={() => uninstallFluid(currentCluster)}

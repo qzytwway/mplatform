@@ -26,7 +26,7 @@ export function LLMDCard() {
       name="llmd"
       installed={status.installed}
       chart={status.chart}
-      version={status.chart.version}
+      version={status.version}
       resourceName="llm-d"
       install={() => installLLMD(currentCluster)}
       uninstall={() => uninstallLLMD(currentCluster)}
