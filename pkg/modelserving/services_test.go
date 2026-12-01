@@ -51,7 +51,7 @@ func (clusters testClusters) GetClientSet(name string) (*cluster.ClientSet, erro
 
 // newFakeClientSet knows Deployments, Secrets, PVCs, PriorityClasses, CRDs,
 // RBAC objects and, as unstructured objects, the LeaderWorkerSet,
-// DisaggregatedSet, Fluid Dataset and InferencePool kinds.
+// DisaggregatedSet, Fluid Dataset, InferencePool, HTTPRoute and Gateway kinds.
 func newFakeClientSet(t *testing.T, funcs interceptor.Funcs, objects ...client.Object) *cluster.ClientSet {
 	t.Helper()
 	scheme := runtime.NewScheme()
@@ -66,7 +66,7 @@ func newFakeClientSet(t *testing.T, funcs interceptor.Funcs, objects ...client.O
 	mapper.Add(corev1.SchemeGroupVersion.WithKind("Secret"), meta.RESTScopeNamespace)
 	mapper.Add(corev1.SchemeGroupVersion.WithKind("PersistentVolumeClaim"), meta.RESTScopeNamespace)
 	mapper.Add(schedulingv1.SchemeGroupVersion.WithKind("PriorityClass"), meta.RESTScopeRoot)
-	for _, gvk := range []schema.GroupVersionKind{lwsGVK, disaggregatedSetGVK, datasetGVK, inferencePoolGVK} {
+	for _, gvk := range []schema.GroupVersionKind{lwsGVK, disaggregatedSetGVK, datasetGVK, inferencePoolGVK, httpRouteGVK, gatewayGVK} {
 		scheme.AddKnownTypeWithName(gvk, &unstructured.Unstructured{})
 		scheme.AddKnownTypeWithName(gvk.GroupVersion().WithKind(gvk.Kind+"List"), &unstructured.UnstructuredList{})
 		mapper.Add(gvk, meta.RESTScopeNamespace)

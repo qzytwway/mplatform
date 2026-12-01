@@ -318,6 +318,7 @@ func assertLLMDRouter(t *testing.T, router *appsv1.Deployment, req *serviceReque
 		"--enable-pprof=false",
 		// Answers the proxy's health checks of it.
 		"--health-checking=true",
+		"--secure-serving=false",
 	}, epp.Args)
 	assert.Equal(t, []corev1.ContainerPort{
 		{Name: "grpc", ContainerPort: eppGRPCPort},
@@ -401,9 +402,9 @@ func TestEnvoyConfig(t *testing.T) {
 	endpoint := dig(t, extProcCluster, "load_assignment", "endpoints", 0, "lb_endpoints", 0, "endpoint", "address", "socket_address")
 	assert.Equal(t, "127.0.0.1", dig(t, endpoint, "address"))
 	assert.EqualValues(t, eppGRPCPort, dig(t, endpoint, "port_value"))
-	// The endpoint picker serves gRPC over TLS with a certificate of its own.
-	assert.Equal(t, "envoy.transport_sockets.tls", dig(t, extProcCluster, "transport_socket", "name"))
-	assert.Equal(t, []any{"h2"}, dig(t, extProcCluster, "health_checks", 0, "tls_options", "alpn_protocols"))
+	// The endpoint picker serves gRPC in plaintext, as the cluster's Gateway reaches it.
+	assert.NotContains(t, extProcCluster, "transport_socket")
+	assert.NotContains(t, dig(t, extProcCluster, "health_checks", 0), "tls_options")
 }
 
 func TestEPPConfig(t *testing.T) {

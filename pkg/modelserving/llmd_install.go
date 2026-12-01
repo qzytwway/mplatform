@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 
 	"github.com/gin-gonic/gin"
 	"github.com/qzytwway/mplatform/pkg/cluster"
@@ -123,6 +124,7 @@ func ownedByLLMD(crd *apiextensionsv1.CustomResourceDefinition) bool {
 // llmdInUse keeps the add-on while anything is made of a definition it
 // installed: uninstalling deletes every such object in the cluster. A
 // GatewayClass does not count: gateways make their own and make it again.
+// Nor does the platform's Gateway, which publishing makes again.
 func llmdInUse(ctx context.Context, cs *cluster.ClientSet) (string, error) {
 	definitions, err := llmdDefinitions(ctx, cs)
 	if err != nil {
@@ -138,7 +140,9 @@ func llmdInUse(ctx context.Context, cs *cluster.ClientSet) (string, error) {
 		if err := cs.K8sClient.List(ctx, list); err != nil {
 			return "", err
 		}
-		if len(list.Items) > 0 {
+		if slices.ContainsFunc(list.Items, func(item unstructured.Unstructured) bool {
+			return item.GetKind() != gatewayGVK.Kind || item.GetNamespace() != gatewayNamespace || item.GetName() != platformGatewayName
+		}) {
 			return fmt.Sprintf("delete every %s in this cluster first, including those of inference services routed by llm-d: uninstalling removes them", crd.Spec.Names.Kind), nil
 		}
 	}

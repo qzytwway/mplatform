@@ -12,6 +12,7 @@ import (
 	"github.com/qzytwway/mplatform/pkg/model"
 	"gorm.io/gorm"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	apimeta "k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
@@ -185,7 +186,14 @@ func deleteGatewayObjects(ctx context.Context, cs *cluster.ClientSet) error {
 			return err
 		}
 	}
-	return client.IgnoreNotFound(cs.K8sClient.Delete(ctx, buildQuotaAdminIngress()))
+	if err := client.IgnoreNotFound(cs.K8sClient.Delete(ctx, buildQuotaAdminIngress())); err != nil {
+		return err
+	}
+	// The cluster only knows Gateways once it has the Gateway API.
+	if err := cs.K8sClient.Delete(ctx, buildPlatformGateway()); !apierrors.IsNotFound(err) && !apimeta.IsNoMatchError(err) {
+		return err
+	}
+	return nil
 }
 
 func loadGateway(clusterName string) (*model.ModelGateway, error) {

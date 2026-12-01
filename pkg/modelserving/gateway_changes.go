@@ -9,6 +9,7 @@ import (
 	"github.com/qzytwway/mplatform/pkg/cluster"
 	"github.com/qzytwway/mplatform/pkg/model"
 	"gorm.io/gorm"
+	releasecommon "helm.sh/helm/v4/pkg/release/common"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/util/validation"
 	"k8s.io/klog/v2"
@@ -272,12 +273,19 @@ func (g clusterGateway) setPublished(ctx context.Context, operator uint, crd str
 }
 
 // checkPublishable refuses to publish a service without a gateway, or whose
-// model is already routed elsewhere.
+// model is already routed elsewhere, or that llm-d routes when the Gateway
+// cannot route to its InferencePool.
 func (g clusterGateway) checkPublishable(ctx context.Context, workload *unstructured.Unstructured) error {
-	if _, err := loadGateway(g.cs.Name); errors.Is(err, gorm.ErrRecordNotFound) {
+	gateway, err := loadGateway(g.cs.Name)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return invalid("install the gateway in this cluster first")
 	} else if err != nil {
 		return err
+	}
+	if isRoutedByLLMD(workload) {
+		if err := g.checkRoutesToPools(ctx, gateway); err != nil {
+			return err
+		}
 	}
 	published, err := listPublished(ctx, g.cs)
 	if err != nil {
@@ -289,6 +297,34 @@ func (g clusterGateway) checkPublishable(ctx context.Context, workload *unstruct
 		if other.Model == modelName && !sameService {
 			return &gatewayError{conflicting, fmt.Sprintf("model %s is already published by service %s/%s", modelName, other.Namespace, other.Name)}
 		}
+	}
+	return nil
+}
+
+// checkRoutesToPools refuses when the cluster lacks the definitions an
+// HTTPRoute to an InferencePool is made of, or the gateway needs an upgrade:
+// its release was installed without reading them, or it has no transformer
+// plugin yet, which keeps clients from steering the endpoint picker.
+func (g clusterGateway) checkRoutesToPools(ctx context.Context, gateway *model.ModelGateway) error {
+	for _, crd := range []string{httpRouteCRD, inferencePoolCRD} {
+		if installed, err := crdInstalled(ctx, g.cs, crd); err != nil {
+			return err
+		} else if !installed {
+			return invalid("install llm-d in this cluster first: publishing a service it routes needs the Gateway API and the InferencePool")
+		}
+	}
+	const upgradeFirst = "upgrade the gateway in this cluster first: it was installed before it could route to an InferencePool"
+	if gateway.QuotaAdminKey == "" {
+		return invalid(upgradeFirst)
+	}
+	rel, err := gatewayRelease.find(g.cs)
+	if err != nil || rel == nil {
+		return err
+	}
+	// A failed upgrade leaves its values in the release without applying them.
+	global, _ := rel.Config["global"].(map[string]any)
+	if rel.Info.Status != releasecommon.StatusDeployed || global["enableInferenceExtension"] != true {
+		return invalid(upgradeFirst)
 	}
 	return nil
 }

@@ -64,12 +64,17 @@ func pluginSpecs(gateway *model.ModelGateway, callers []model.ModelCaller, publi
 	}
 	// Engines only report the usage of a streamed response when the request
 	// asks for it. The transformer drops whatever the client chose, and
-	// ai-proxy then asks for it on every streamed request.
+	// ai-proxy then asks for it on every streamed request. It also drops the
+	// headers that would steer the endpoint picker of a service llm-d routes.
+	removed := []any{map[string]any{"key": consumerHeader}}
+	for _, header := range routerOnlyHeaders {
+		removed = append(removed, map[string]any{"key": header})
+	}
 	specs["transformer"] = map[string]any{"defaultConfig": map[string]any{
 		"reroute": false,
 		"reqRules": []any{map[string]any{
 			"operate": "remove",
-			"headers": []any{map[string]any{"key": consumerHeader}},
+			"headers": removed,
 			"body":    []any{map[string]any{"key": "stream_options"}},
 		}},
 	}}

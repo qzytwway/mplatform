@@ -329,7 +329,8 @@ func buildLLMDRouter(req *serviceRequest, meta metav1.ObjectMeta) *appsv1.Deploy
 }
 
 // eppContainer runs the endpoint picker with the flags the chart renders. It
-// serves gRPC over TLS with a certificate of its own, and its metrics without
+// serves gRPC in plaintext, which is how the cluster's Gateway reaches it for
+// a Published service, as it reaches the serving pods; its metrics without
 // authentication, which would need cluster-wide RBAC, so pprof, which shares
 // their port, is off; the port still serves /debug/plugins/state, which shows
 // the prefix cache blocks and in-flight load of each pod. Health checking
@@ -357,6 +358,7 @@ func eppContainer(req *serviceRequest) corev1.Container {
 			"--metrics-endpoint-auth=false",
 			"--enable-pprof=false",
 			"--health-checking=true",
+			"--secure-serving=false",
 		},
 		Env: []corev1.EnvVar{fieldEnv("NAMESPACE", "metadata.namespace"), fieldEnv("POD_NAME", "metadata.name")},
 		Ports: []corev1.ContainerPort{
@@ -522,8 +524,22 @@ schedulingProfiles:
   - pluginRef: max-score-picker
 `
 
+// routerOnlyHeaders are the request headers only the endpoint picker may set:
+// they pick the backend, rewrite the model after the Gateway allowed the
+// Caller the one requested, or choose a priority. envoyConfig below removes
+// them from what clients send, and so does the Gateway's transformer plugin,
+// as a Published service's route does not pass the service's own proxy. An
+// HTTPRoute filter would be too late: the endpoint picker reads them first.
+var routerOnlyHeaders = []string{
+	"x-gateway-destination-endpoint",
+	"x-llm-d-model-name-rewrite",
+	"x-gateway-model-name-rewrite",
+	"x-llm-d-inference-objective",
+	"x-gateway-inference-objective",
+}
+
 // envoyConfig is the proxy of the chart's Envoy preset in sidecar mode, which
-// reaches the endpoint picker in its pod over TLS, rendered with failOpen
+// reaches the endpoint picker in its pod in plaintext, rendered with failOpen
 // false rather than the chart's true: it has no fallback route, cluster or
 // Service. It leaves out the chart's IPv6 listener addresses, which fail to
 // bind on nodes without IPv6, its access logs, and its readiness listener's
@@ -680,14 +696,6 @@ static_resources:
       reuse_connection: true
       grpc_health_check:
         service_name: "envoy.service.ext_proc.v3.ExternalProcessor"
-      tls_options:
-        alpn_protocols: ["h2"]
-    transport_socket:
-      name: "envoy.transport_sockets.tls"
-      typed_config:
-        "@type": type.googleapis.com/envoy.extensions.transport_sockets.tls.v3.UpstreamTlsContext
-        common_tls_context:
-          validation_context:
     typed_extension_protocol_options:
       envoy.extensions.upstreams.http.v3.HttpProtocolOptions:
         "@type": type.googleapis.com/envoy.extensions.upstreams.http.v3.HttpProtocolOptions
