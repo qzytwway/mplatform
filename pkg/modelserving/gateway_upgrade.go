@@ -31,11 +31,7 @@ func gatewayUpgradeRequired(ctx context.Context, cs *cluster.ClientSet, gateway 
 	if rel.Info.Status != releasecommon.StatusDeployed {
 		return true, nil
 	}
-	metrics, err := gatewayMetricsValues(ctx, cs)
-	if err != nil {
-		return false, err
-	}
-	storageClass, err := redisStorageClass(ctx, cs)
+	values, err := gatewayReleaseValues(ctx, cs, gateway)
 	if errors.Is(err, errNoDefaultStorageClass) {
 		return true, nil
 	} else if err != nil {
@@ -43,7 +39,7 @@ func gatewayUpgradeRequired(ctx context.Context, cs *cluster.ClientSet, gateway 
 	}
 	// The release stores its values as JSON, so compare them decoded from it.
 	var want any
-	encoded, err := json.Marshal(gatewayValues(gateway, metrics, storageClass))
+	encoded, err := json.Marshal(values)
 	if err == nil {
 		err = json.Unmarshal(encoded, &want)
 	}
@@ -90,18 +86,6 @@ func (h *Handler) UpgradeGateway(c *gin.Context) {
 		return
 	}
 	ctx := c.Request.Context()
-	var metrics map[string]any
-	if err == nil {
-		metrics, err = gatewayMetricsValues(ctx, cs)
-	}
-	var storageClass string
-	if err == nil {
-		storageClass, err = redisStorageClass(ctx, cs)
-	}
-	if errors.Is(err, errNoDefaultStorageClass) {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-		return
-	}
 	// Saving the gateway below fills in its password, so note this first.
 	hadRedisPassword := gateway.RedisPassword != ""
 	upgraded := *gateway
@@ -112,13 +96,21 @@ func (h *Handler) UpgradeGateway(c *gin.Context) {
 			*secret = model.SecretString(generated)
 		}
 	}
+	var values map[string]any
+	if err == nil {
+		values, err = gatewayReleaseValues(ctx, cs, &upgraded)
+	}
+	if errors.Is(err, errNoDefaultStorageClass) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
 	cfg, err := newActionConfig(cs.K8sClient.Configuration, gatewayNamespace)
 	if err == nil {
-		err = helmutil.UpgradePlatformRelease(ctx, cfg, cs.Name, c.MustGet("user").(model.User).ID, gatewayReleaseName, loadedChart, gatewayValues(&upgraded, metrics, storageClass), helmutil.UpgradeReleaseOptions{
+		err = helmutil.UpgradePlatformRelease(ctx, cfg, cs.Name, c.MustGet("user").(model.User).ID, gatewayReleaseName, loadedChart, values, helmutil.UpgradeReleaseOptions{
 			Namespace:   gatewayNamespace,
 			Timeout:     addonActionTimeout,
 			Description: "Upgraded by MPlatform model serving",

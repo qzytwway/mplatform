@@ -89,6 +89,21 @@ func gatewayValues(gateway *model.ModelGateway, metrics map[string]any, storageC
 	return map[string]any{"global": global, "gateway": proxy, "redis": map[string]any{"redis": redis}}
 }
 
+// gatewayReleaseValues returns the values of the gateway's release in its
+// cluster, whose PodMonitors and StorageClasses they depend on. It fails with
+// errNoDefaultStorageClass when Redis would have no StorageClass.
+func gatewayReleaseValues(ctx context.Context, cs *cluster.ClientSet, gateway *model.ModelGateway) (map[string]any, error) {
+	metrics, err := gatewayMetricsValues(ctx, cs)
+	if err != nil {
+		return nil, err
+	}
+	storageClass, err := redisStorageClass(ctx, cs)
+	if err != nil {
+		return nil, err
+	}
+	return gatewayValues(gateway, metrics, storageClass), nil
+}
+
 // redisStorageClass names the StorageClass of the Redis volume. Left to the
 // chart, the claim is rendered with an empty class, which a later upgrade
 // cannot apply to the bound claim.
@@ -222,18 +237,14 @@ func installGatewayRelease(c *gin.Context, cs *cluster.ClientSet, gateway *model
 	if err != nil {
 		return status, err
 	}
-	metrics, err := gatewayMetricsValues(c.Request.Context(), cs)
-	if err != nil {
-		return http.StatusInternalServerError, err
-	}
-	storageClass, err := redisStorageClass(c.Request.Context(), cs)
+	values, err := gatewayReleaseValues(c.Request.Context(), cs, gateway)
 	if errors.Is(err, errNoDefaultStorageClass) {
 		return http.StatusBadRequest, err
 	} else if err != nil {
 		return http.StatusInternalServerError, err
 	}
 	operatorID := c.MustGet("user").(model.User).ID
-	return gatewayRelease.installChart(c.Request.Context(), cs, operatorID, loadedChart, gatewayValues(gateway, metrics, storageClass))
+	return gatewayRelease.installChart(c.Request.Context(), cs, operatorID, loadedChart, values)
 }
 
 func (h *Handler) UninstallGateway(c *gin.Context) {
