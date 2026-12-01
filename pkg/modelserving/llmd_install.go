@@ -178,7 +178,7 @@ func (h *Handler) GetLLMD(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
-	installed, err := llmdRelease.installed(cs)
+	installed, err := installedComponent(cs, llmdRelease)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
@@ -188,7 +188,7 @@ func (h *Handler) GetLLMD(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"gatewayAPI": gatewayAPI, "inferencePool": inferencePool, "installed": installed, "chart": chart})
+	c.JSON(http.StatusOK, withRelease(gin.H{"gatewayAPI": gatewayAPI, "inferencePool": inferencePool, "chart": chart}, installed))
 }
 
 func (h *Handler) InstallLLMD(c *gin.Context) { h.install(c, llmdAddon) }

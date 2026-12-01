@@ -36,6 +36,16 @@ func installedComponent(cs *cluster.ClientSet, r addonRelease) (gpuComponent, er
 	return component, nil
 }
 
+// withRelease adds to an Add-on's status whether the platform installed it,
+// and the chart version of that release.
+func withRelease(status gin.H, component gpuComponent) gin.H {
+	status["installed"] = component.Installed
+	if component.Version != "" {
+		status["version"] = component.Version
+	}
+	return status
+}
+
 func (h *Handler) GetGPUComponents(c *gin.Context) {
 	cs, err := h.cm.GetClientSet(c.Param("cluster"))
 	if err != nil {

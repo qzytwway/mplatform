@@ -169,6 +169,8 @@ export interface ModelServingStatus {
   lws: boolean
   disaggregatedSet: boolean
   installed: boolean
+  // The chart version of the installed release; chart is the local chart.
+  version?: string
   chart: ComponentChart
   // llm-d routing needs the InferencePool CRD, which the llm-d add-on
   // installs.
@@ -435,6 +437,8 @@ export interface LLMDStatus {
   gatewayAPI: boolean
   inferencePool: boolean
   installed: boolean
+  // The chart version of the installed release; chart is the local chart.
+  version?: string
   chart: ComponentChart
 }
 
@@ -461,6 +465,8 @@ export function uninstallLLMD(cluster: string) {
 export interface FluidStatus {
   crd: boolean
   installed: boolean
+  // The chart version of the installed release; chart is the local chart.
+  version?: string
   chart: ComponentChart
 }
 

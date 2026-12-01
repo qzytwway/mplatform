@@ -96,7 +96,7 @@ func (h *Handler) GetStatus(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
-	installed, err := lwsRelease.installed(cs)
+	installed, err := installedComponent(cs, lwsRelease)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
@@ -111,12 +111,12 @@ func (h *Handler) GetStatus(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{
-		"lws": lws, "disaggregatedSet": disaggregatedSet, "installed": installed, "chart": chart,
+	c.JSON(http.StatusOK, withRelease(gin.H{
+		"lws": lws, "disaggregatedSet": disaggregatedSet, "chart": chart,
 		"inferencePool": inferencePool,
 		// The RDMA resource services that span nodes get, empty for none.
 		"rdmaResource": rdma,
-	})
+	}, installed))
 }
 
 func (h *Handler) InstallLWS(c *gin.Context) { h.install(c, lwsAddon) }

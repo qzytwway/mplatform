@@ -21,7 +21,7 @@ export function LWSCard() {
       name="lws"
       installed={status.installed}
       chart={status.chart}
-      version={status.chart.version}
+      version={status.version}
       resourceName="LeaderWorkerSet"
       install={() => installLWS(currentCluster)}
       uninstall={() => uninstallLWS(currentCluster)}
