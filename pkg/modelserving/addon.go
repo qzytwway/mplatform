@@ -108,8 +108,10 @@ type addon struct {
 	// title names the add-on in responses: "<title> installed".
 	title string
 	// noun names it when it is not installed, title when empty.
-	noun   string
-	values func(*chart.Chart) map[string]any
+	noun string
+	// testedVersion is the chart version the platform is verified with.
+	testedVersion string
+	values        func(*chart.Chart) map[string]any
 	// clusterValues, when set, gives the values to install with in a
 	// cluster, where they depend on what the cluster already has.
 	clusterValues func(context.Context, *cluster.ClientSet, *chart.Chart) (map[string]any, error)
@@ -119,6 +121,41 @@ type addon struct {
 	admit func(context.Context, *cluster.ClientSet, *chart.Chart) (int, error)
 	// inUse names what still depends on the add-on, "" when nothing does.
 	inUse func(context.Context, *cluster.ClientSet) (string, error)
+}
+
+// addonStatus says of an add-on in a cluster whether the platform installed
+// it, and what an install would use.
+type addonStatus struct {
+	Installed bool `json:"installed"`
+	// Version is the chart version of the installed release, which differs
+	// from the local chart's when either was updated since the install.
+	Version string      `json:"version,omitempty"`
+	Chart   chartStatus `json:"chart"`
+}
+
+func (a addon) status(ctx context.Context, cs *cluster.ClientSet) (addonStatus, error) {
+	status := addonStatus{}
+	rel, err := a.release.find(cs)
+	if err != nil {
+		return status, err
+	}
+	if rel != nil {
+		status.Installed = true
+		if rel.Chart != nil && rel.Chart.Metadata != nil {
+			status.Version = rel.Chart.Metadata.Version
+		}
+	}
+	status.Chart, err = componentChartStatus(ctx, a.release.chart, a.release.name, a.release.namespace, a.testedVersion, cs.Version, a.values)
+	return status, err
+}
+
+// with adds what else a response says of the add-on to its status.
+func (s addonStatus) with(fields gin.H) gin.H {
+	fields["installed"], fields["chart"] = s.Installed, s.Chart
+	if s.Version != "" {
+		fields["version"] = s.Version
+	}
+	return fields
 }
 
 func (a addon) install(ctx context.Context, cs *cluster.ClientSet, operatorID uint) (int, error) {

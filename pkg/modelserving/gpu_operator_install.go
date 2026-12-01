@@ -21,8 +21,13 @@ const (
 var (
 	gpuOperatorRelease = addonRelease{gpuOperatorChartName, gpuOperatorReleaseName, gpuOperatorNamespace}
 	// gpuOperatorAddon takes its values from the install request: see
-	// InstallGPUOperator.
-	gpuOperatorAddon = addon{release: gpuOperatorRelease, title: "GPU Operator", noun: "the GPU Operator", inUse: gpuOperatorInUse}
+	// InstallGPUOperator. Its status lists the images with the driver
+	// container, which hosts with a preinstalled driver do not pull.
+	gpuOperatorAddon = addon{
+		release: gpuOperatorRelease, title: "GPU Operator", noun: "the GPU Operator", testedVersion: testedGPUOperatorVersion,
+		values: func(*chart.Chart) map[string]any { return gpuOperatorValues(false) },
+		inUse:  gpuOperatorInUse,
+	}
 )
 
 type installGPUOperatorRequest struct {
@@ -33,14 +38,6 @@ type installGPUOperatorRequest struct {
 
 func gpuOperatorValues(driverPreinstalled bool) map[string]any {
 	return map[string]any{"driver": map[string]any{"enabled": !driverPreinstalled}}
-}
-
-// gpuOperatorChartStatus lists the images with the driver container, which
-// hosts with a preinstalled driver do not pull.
-func gpuOperatorChartStatus(ctx context.Context, kubeVersion string) (chartStatus, error) {
-	return componentChartStatus(ctx, gpuOperatorChartName, gpuOperatorReleaseName, gpuOperatorNamespace, testedGPUOperatorVersion, kubeVersion, func(*chart.Chart) map[string]any {
-		return gpuOperatorValues(false)
-	})
 }
 
 func (h *Handler) InstallGPUOperator(c *gin.Context) {

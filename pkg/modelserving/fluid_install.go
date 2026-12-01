@@ -30,7 +30,7 @@ const (
 
 var (
 	fluidRelease = addonRelease{fluidChartName, fluidReleaseName, fluidNamespace}
-	fluidAddon   = addon{release: fluidRelease, title: "Fluid", values: fluidValues, inUse: datasetsInUse}
+	fluidAddon   = addon{release: fluidRelease, title: "Fluid", testedVersion: testedFluidVersion, values: fluidValues, inUse: datasetsInUse}
 
 	datasetGVK = schema.GroupVersionKind{Group: "data.fluid.io", Version: "v1alpha1", Kind: "Dataset"}
 )
@@ -110,17 +110,12 @@ func (h *Handler) GetFluid(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
-	installed, err := installedComponent(cs, fluidRelease)
+	status, err := fluidAddon.status(ctx, cs)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
-	chart, err := componentChartStatus(ctx, fluidChartName, fluidReleaseName, fluidNamespace, testedFluidVersion, cs.Version, fluidValues)
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-		return
-	}
-	c.JSON(http.StatusOK, withRelease(gin.H{"crd": crd, "chart": chart}, installed))
+	c.JSON(http.StatusOK, status.with(gin.H{"crd": crd}))
 }
 
 func (h *Handler) InstallFluid(c *gin.Context) { h.install(c, fluidAddon) }
