@@ -7,7 +7,6 @@ import (
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
@@ -31,17 +30,13 @@ func ServiceObjects(ctx context.Context, cs *cluster.ClientSet, namespace, name 
 	workload, router := existing.workload, existing.router
 	objects := []ServiceObject{{Kind: workload.GetKind(), Name: name}}
 	owners := map[types.UID]bool{workload.GetUID(): true}
-	if isDisaggregated(workload) {
-		children := &unstructured.UnstructuredList{}
-		children.SetGroupVersionKind(lwsGVK)
-		if err := cs.K8sClient.List(ctx, children, client.InNamespace(namespace),
-			client.MatchingLabels{disaggregatedSetNameLabel: name}); err != nil {
-			return nil, err
-		}
-		for _, child := range children.Items {
-			objects = append(objects, ServiceObject{Kind: lwsGVK.Kind, Name: child.GetName()})
-			owners[child.GetUID()] = true
-		}
+	children, err := childWorkloads(ctx, cs, workload)
+	if err != nil {
+		return nil, err
+	}
+	for _, child := range children {
+		objects = append(objects, ServiceObject{Kind: lwsGVK.Kind, Name: child.GetName()})
+		owners[child.GetUID()] = true
 	}
 	if router != nil {
 		objects = append(objects, ServiceObject{Kind: "Deployment", Name: router.Name})
