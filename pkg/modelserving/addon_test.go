@@ -181,8 +181,8 @@ func TestLWSAddonRoutes(t *testing.T) {
 	const route = "/clusters/:cluster/lws"
 	const statusRoute = "/clusters/:cluster/status"
 	statusJSON := func(installed bool) string {
-		return fmt.Sprintf(`{"lws":true,"disaggregatedSet":false,"installed":%t,"chart":%s,"inferencePool":false,"inferencePoolManifest":%q}`,
-			installed, chartStatusJSON(lwsChartName, testedLWSVersion), inferencePoolCRDURL)
+		return fmt.Sprintf(`{"lws":true,"disaggregatedSet":false,"installed":%t,"chart":%s,"inferencePool":false}`,
+			installed, chartStatusJSON(lwsChartName, testedLWSVersion))
 	}
 
 	code, body := callAddon(t, cs, http.MethodGet, statusRoute, "", (*Handler).GetStatus)
@@ -242,6 +242,60 @@ func TestFluidAddonRoutes(t *testing.T) {
 	assertResponse(t, http.StatusNotFound, `{"error":"Fluid is not installed by this platform"}`, code, body)
 
 	assert.Equal(t, []string{"install fluid by 7", "delete fluid by 7"}, releaseHistory(t))
+}
+
+func TestLLMDAddonRoutes(t *testing.T) {
+	setupAddonDB(t, addonChart(llmdChartName, addonChartVersion, ""))
+	useMemoryHelm(t)
+	ctx := context.Background()
+	cs := fakeClientSet(t)
+	const route = "/clusters/:cluster/llmd"
+	statusJSON := func(defined, installed bool) string {
+		return fmt.Sprintf(`{"gatewayAPI":false,"inferencePool":%t,"installed":%t,"chart":%s}`, defined, installed, chartStatusJSON(llmdChartName, testedLLMDVersion))
+	}
+
+	code, body := callAddon(t, cs, http.MethodGet, route, "", (*Handler).GetLLMD)
+	assertResponse(t, http.StatusOK, statusJSON(false, false), code, body)
+	code, body = callAddon(t, cs, http.MethodDelete, route, "", (*Handler).UninstallLLMD)
+	assertResponse(t, http.StatusNotFound, `{"error":"llm-d is not installed by this platform"}`, code, body)
+
+	code, body = callAddon(t, cs, http.MethodPost, route, "", (*Handler).InstallLLMD)
+	assertResponse(t, http.StatusCreated, `{"message":"llm-d installed"}`, code, body)
+	code, body = callAddon(t, cs, http.MethodPost, route, "", (*Handler).InstallLLMD)
+	assertResponse(t, http.StatusConflict, `{"error":"llm-d-crds is already installed"}`, code, body)
+
+	// What the release defines, and a pool made of it.
+	pool := &unstructured.Unstructured{}
+	pool.SetGroupVersionKind(inferencePoolGVK)
+	pool.SetNamespace("default")
+	pool.SetName("qwen")
+	require.NoError(t, cs.K8sClient.Create(ctx, crdObject(inferencePoolCRD)))
+	require.NoError(t, cs.K8sClient.Create(ctx, pool))
+	code, body = callAddon(t, cs, http.MethodGet, route, "", (*Handler).GetLLMD)
+	assertResponse(t, http.StatusOK, statusJSON(true, true), code, body)
+
+	code, body = callAddon(t, cs, http.MethodDelete, route, "", (*Handler).UninstallLLMD)
+	assertResponse(t, http.StatusConflict,
+		`{"error":"delete the inference services routed by llm-d and every other InferencePool in this cluster first: uninstalling removes them"}`, code, body)
+	require.NoError(t, cs.K8sClient.Delete(ctx, pool))
+	code, body = callAddon(t, cs, http.MethodDelete, route, "", (*Handler).UninstallLLMD)
+	assertResponse(t, http.StatusOK, `{"message":"llm-d uninstalled"}`, code, body)
+
+	assert.Nil(t, helmRelease(t, llmdNamespace, llmdReleaseName))
+	assert.Equal(t, []string{"install llm-d-crds by 7", "delete llm-d-crds by 7"}, releaseHistory(t))
+}
+
+// Definitions something else installed are not the platform's to replace.
+func TestInstallLLMDRefusesDefinitionsItDidNotInstall(t *testing.T) {
+	setupAddonDB(t, addonChart(llmdChartName, addonChartVersion, ""))
+	useMemoryHelm(t)
+	cs := fakeClientSet(t, crdObject(httpRouteCRD))
+
+	code, body := callAddon(t, cs, http.MethodPost, "/clusters/:cluster/llmd", "", (*Handler).InstallLLMD)
+
+	assertResponse(t, http.StatusConflict,
+		`{"error":"HTTPRoute is already defined in this cluster, not by this platform; remove its definition to install llm-d from here"}`, code, body)
+	assert.Nil(t, helmRelease(t, llmdNamespace, llmdReleaseName))
 }
 
 func TestGPUAddonRoutes(t *testing.T) {
@@ -374,6 +428,7 @@ func TestAddonInstallWithoutChart(t *testing.T) {
 	}{
 		{"/clusters/:cluster/lws", "", (*Handler).InstallLWS, lwsChartName},
 		{"/clusters/:cluster/fluid", "", (*Handler).InstallFluid, fluidChartName},
+		{"/clusters/:cluster/llmd", "", (*Handler).InstallLLMD, llmdChartName},
 		{"/clusters/:cluster/gpu-operator", `{}`, (*Handler).InstallGPUOperator, gpuOperatorChartName},
 		{"/clusters/:cluster/hami", "", (*Handler).InstallHAMi, hamiChartName},
 		{"/clusters/:cluster/gateway", `{"nodeHost":"10.0.0.1"}`, (*Handler).InstallGateway, gatewayChartName},
@@ -400,6 +455,9 @@ func TestAddonRoutesInUnknownCluster(t *testing.T) {
 		{http.MethodGet, "/clusters/:cluster/status", (*Handler).GetStatus},
 		{http.MethodPost, "/clusters/:cluster/lws", (*Handler).InstallLWS},
 		{http.MethodDelete, "/clusters/:cluster/lws", (*Handler).UninstallLWS},
+		{http.MethodGet, "/clusters/:cluster/llmd", (*Handler).GetLLMD},
+		{http.MethodPost, "/clusters/:cluster/llmd", (*Handler).InstallLLMD},
+		{http.MethodDelete, "/clusters/:cluster/llmd", (*Handler).UninstallLLMD},
 		{http.MethodGet, "/clusters/:cluster/fluid", (*Handler).GetFluid},
 		{http.MethodPost, "/clusters/:cluster/fluid", (*Handler).InstallFluid},
 		{http.MethodDelete, "/clusters/:cluster/fluid", (*Handler).UninstallFluid},

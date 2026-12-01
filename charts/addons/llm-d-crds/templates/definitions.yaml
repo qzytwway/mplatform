@@ -1,0 +1,4 @@
+{{- /* Read as files: the manifests are upstream's, not templates. */ -}}
+{{ .Files.Get "files/gateway-api.yaml" }}
+---
+{{ .Files.Get "files/inference-extension.yaml" }}

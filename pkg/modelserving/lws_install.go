@@ -89,8 +89,8 @@ func (h *Handler) GetStatus(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
-	// llm-d routing needs the InferencePool CRD, which the platform does not
-	// install; the form says how to.
+	// llm-d routing needs the InferencePool CRD, which the llm-d add-on
+	// installs.
 	inferencePool, err := crdInstalled(c.Request.Context(), cs, inferencePoolCRD)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
@@ -108,7 +108,7 @@ func (h *Handler) GetStatus(c *gin.Context) {
 	}
 	c.JSON(http.StatusOK, gin.H{
 		"lws": lws, "disaggregatedSet": disaggregatedSet, "installed": installed, "chart": chart,
-		"inferencePool": inferencePool, "inferencePoolManifest": inferencePoolCRDURL,
+		"inferencePool": inferencePool,
 	})
 }
 

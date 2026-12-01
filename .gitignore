@@ -57,6 +57,7 @@ chart-packages/*
 !chart-packages/hami-2.11.0.tgz
 !chart-packages/higress-core-2.2.6.tgz
 !chart-packages/kube-prometheus-stack-93.1.1.tgz
+!chart-packages/llm-d-crds-1.6.2-mplatform.1.tgz
 !chart-packages/lws-1.0.0.tgz
 !chart-packages/vector-0.61.0.tgz
 !chart-packages/victoria-logs-single-0.13.12.tgz

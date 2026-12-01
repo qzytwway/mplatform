@@ -84,6 +84,8 @@ func TestUpgradeGatewayGeneratesMissingKeys(t *testing.T) {
 	assert.Equal(t, releasecommon.StatusDeployed, rel.Info.Status)
 	assert.Equal(t, "Upgraded by MPlatform model serving", rel.Info.Description)
 	assert.Equal(t, string(gateway.RedisPassword), redisPasswordValue(t), "Redis gets the password saved for the plugins")
+	global, _ := helmRelease(t, gatewayNamespace, gatewayReleaseName).Config["global"].(map[string]any)
+	assert.Equal(t, true, global["enableInferenceExtension"], "routes may send to an InferencePool")
 	assert.True(t, apierrors.IsNotFound(cs.K8sClient.Get(ctx, redisPodKey, &corev1.Pod{})), "Redis restarts to read its new password")
 	quotaRoute := client.ObjectKeyFromObject(buildQuotaAdminIngress())
 	assert.NoError(t, cs.K8sClient.Get(ctx, quotaRoute, &networkingv1.Ingress{}), "the plugins are synced with the new quota key")

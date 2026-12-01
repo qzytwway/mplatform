@@ -1,0 +1,7 @@
+apiVersion: v2
+name: llm-d-crds
+description: The definitions llm-d routes through, the Gateway API and the InferencePool of its Inference Extension
+type: application
+# The Inference Extension release, plus MPlatform's revision of this chart.
+version: 1.6.2-mplatform.1
+appVersion: "1.6.2"

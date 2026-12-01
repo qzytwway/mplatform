@@ -1,5 +1,5 @@
 # Makefile for MPlatform project
-.PHONY: help dev build clean test frontend backend gpu-operator-chart install deps e2e-install e2e-install-browser e2e-kind-up e2e-kind-down e2e-stop-app e2e-setup-ldap e2e-setup-dex e2e-run e2e-run-headed e2e-test e2e-test-headed e2e-model-serving-install-browser e2e-model-serving-up e2e-model-serving-run e2e-model-serving-down
+.PHONY: help dev build clean test frontend backend gpu-operator-chart llm-d-crds-chart install deps e2e-install e2e-install-browser e2e-kind-up e2e-kind-down e2e-stop-app e2e-setup-ldap e2e-setup-dex e2e-run e2e-run-headed e2e-test e2e-test-headed e2e-model-serving-install-browser e2e-model-serving-up e2e-model-serving-run e2e-model-serving-down
 
 # Variables
 BINARY_NAME=mplatform
@@ -123,6 +123,9 @@ $(BINARY_NAME): main.go pkg/**/*.go go.mod static *.go **/*.go
 # Production targets
 gpu-operator-chart: ## Build the customized GPU Operator chart into chart-packages
 	./scripts/build-gpu-operator-chart.sh
+
+llm-d-crds-chart: ## Build the llm-d definitions chart into chart-packages
+	./scripts/build-llm-d-crds-chart.sh
 
 run: backend ## Run the built application
 	@echo "🚀 Starting $(BINARY_NAME) server..."
