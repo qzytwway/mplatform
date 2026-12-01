@@ -102,6 +102,38 @@ describe('ServiceConfigForm when creating', () => {
     expect(imageInput()).toHaveValue('my/vllm:dev')
   })
 
+  it('follows RDMA with the transfer backend until another is chosen', () => {
+    const transfer = () =>
+      screen.getByLabelText('modelServing.services.transferBackend')
+    const chooseRDMA = (mode: string) =>
+      choose(
+        'modelServing.services.rdma',
+        `modelServing.services.rdmaModes.${mode}`
+      )
+    chooseMode('pd')
+    chooseRuntime('SGLang')
+
+    chooseRDMA('device-plugin')
+    expect(transfer()).toHaveTextContent(
+      'modelServing.services.transferBackends.mooncake'
+    )
+    expect(transfer()).not.toHaveTextContent('mooncake-tcp')
+
+    chooseRDMA('none')
+    expect(transfer()).toHaveTextContent(
+      'modelServing.services.transferBackends.mooncake-tcp'
+    )
+
+    choose(
+      'modelServing.services.transferBackend',
+      'modelServing.services.transferBackends.nixl'
+    )
+    chooseRDMA('host')
+    expect(transfer()).toHaveTextContent(
+      'modelServing.services.transferBackends.nixl'
+    )
+  })
+
   it('offers PD with vLLM', () => {
     fireEvent.keyDown(screen.getByLabelText('modelServing.services.mode'), {
       key: 'Enter',

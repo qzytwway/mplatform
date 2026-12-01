@@ -48,7 +48,9 @@ import { ServiceEngineFields } from './service-engine-fields'
 import {
   ANY_NODE,
   defaultImage,
+  defaultTransferBackend,
   requestFromFormValues,
+  type NetworkValues,
   type ServiceFormValues,
   type VGPUMemoryUnit,
 } from './service-form'
@@ -149,15 +151,32 @@ export function ServiceConfigForm({
       reasoningParser: '',
       modeValues: {
         ...modeValues,
-        transferBackend:
-          values.networkValues.rdma === 'none'
-            ? next.defaultTransfer
-            : next.defaultRDMATransfer,
+        transferBackend: defaultTransferBackend(
+          next,
+          values.networkValues.rdma
+        ),
         ...(next.pdSingleNode && {
           prefill: { ...modeValues.prefill, groupSize: '1' },
           decode: { ...modeValues.decode, groupSize: '1' },
         }),
       },
+    })
+  }
+
+  // The transfer backend follows RDMA being turned on or off, unless another
+  // one than the default was chosen.
+  const handleNetworkChange = (networkValues: NetworkValues) => {
+    const followsRDMA =
+      modeValues.transferBackend ===
+      defaultTransferBackend(engine, values.networkValues.rdma)
+    set({
+      networkValues,
+      ...(followsRDMA && {
+        modeValues: {
+          ...modeValues,
+          transferBackend: defaultTransferBackend(engine, networkValues.rdma),
+        },
+      }),
     })
   }
 
@@ -567,7 +586,7 @@ export function ServiceConfigForm({
               <div className="grid grid-cols-4 gap-4">
                 <ServiceNetworkFields
                   values={values.networkValues}
-                  onValuesChange={(networkValues) => set({ networkValues })}
+                  onValuesChange={handleNetworkChange}
                 />
               </div>
             </FormGroup>
