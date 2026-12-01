@@ -129,8 +129,7 @@ func ListGPUAllocation(ctx context.Context, cs *cluster.ClientSet) (*GPUAllocati
 	}
 
 	for _, node := range nodes.Items {
-		gpus, vgpus := node.Status.Capacity[gpuResource], node.Status.Capacity[vgpuResource]
-		if node.Labels[gpuPresentLabel] != "true" && gpus.Value() <= 0 && vgpus.Value() <= 0 {
+		if !isGPUNode(&node) {
 			continue
 		}
 		mode := nodeGPUMode(&node)
@@ -148,6 +147,13 @@ func ListGPUAllocation(ctx context.Context, cs *cluster.ClientSet) (*GPUAllocati
 		}})
 	}
 	return allocation, nil
+}
+
+// isGPUNode reports whether a node has GPUs: it is labelled so, or serves
+// whole GPUs or vGPUs.
+func isGPUNode(node *corev1.Node) bool {
+	gpus, vgpus := node.Status.Capacity[gpuResource], node.Status.Capacity[vgpuResource]
+	return node.Labels[gpuPresentLabel] == "true" || gpus.Value() > 0 || vgpus.Value() > 0
 }
 
 // gpuPod reports the GPUs an unfinished pod requests, if any.

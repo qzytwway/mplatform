@@ -106,9 +106,16 @@ func (h *Handler) GetStatus(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
 	}
+	rdma, err := clusterRDMA(c.Request.Context(), cs)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
 	c.JSON(http.StatusOK, gin.H{
 		"lws": lws, "disaggregatedSet": disaggregatedSet, "installed": installed, "chart": chart,
 		"inferencePool": inferencePool,
+		// The RDMA resource services that span nodes get, empty for none.
+		"rdmaResource": rdma,
 	})
 }
 

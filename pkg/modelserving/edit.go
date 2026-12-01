@@ -80,7 +80,7 @@ func (h *Handler) UpdateService(c *gin.Context) {
 		return
 	}
 	workload, crd, router := existing.workload, existing.crd, existing.router
-	req, served, storage, status, err := parseEdit(c, workload)
+	req, served, storage, status, err := parseEdit(c, cs, workload)
 	if err != nil {
 		c.JSON(status, gin.H{"error": err.Error()})
 		return
@@ -119,7 +119,7 @@ func (h *Handler) UpdateService(c *gin.Context) {
 
 // parseEdit reads the edited request of a service with the model it serves,
 // returning the response status for errors.
-func parseEdit(c *gin.Context, workload *unstructured.Unstructured) (serviceRequest, *model.ServedModel, *model.ModelStorage, int, error) {
+func parseEdit(c *gin.Context, cs *cluster.ClientSet, workload *unstructured.Unstructured) (serviceRequest, *model.ServedModel, *model.ModelStorage, int, error) {
 	stored, err := storedRequest(workload)
 	if err != nil {
 		return serviceRequest{}, nil, nil, http.StatusInternalServerError, err
@@ -132,6 +132,9 @@ func parseEdit(c *gin.Context, workload *unstructured.Unstructured) (serviceRequ
 		return serviceRequest{}, nil, nil, http.StatusBadRequest, err
 	}
 	body.Name, body.Namespace = workload.GetName(), workload.GetNamespace()
+	if err := useClusterRDMA(c.Request.Context(), cs, &body); err != nil {
+		return serviceRequest{}, nil, nil, http.StatusInternalServerError, err
+	}
 	// Replicas stay as scaled, which UpdateService sets after parsing; any
 	// count passes here, even when the service is scaled to zero.
 	body.Replicas = 1

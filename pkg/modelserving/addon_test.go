@@ -182,7 +182,7 @@ func TestLWSAddonRoutes(t *testing.T) {
 	const route = "/clusters/:cluster/lws"
 	const statusRoute = "/clusters/:cluster/status"
 	statusJSON := func(installed bool) string {
-		return fmt.Sprintf(`{"lws":true,"disaggregatedSet":false,"installed":%t,"chart":%s,"inferencePool":false}`,
+		return fmt.Sprintf(`{"lws":true,"disaggregatedSet":false,"installed":%t,"chart":%s,"inferencePool":false,"rdmaResource":""}`,
 			installed, chartStatusJSON(lwsChartName, testedLWSVersion))
 	}
 

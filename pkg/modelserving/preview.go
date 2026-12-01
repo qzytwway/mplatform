@@ -29,14 +29,14 @@ type previewResource struct {
 // PreviewService renders the objects CreateService would create from the same
 // request, after the same checks that the cluster can take it.
 func (h *Handler) PreviewService(c *gin.Context) {
-	req, served, storage, status, err := parseCreate(c)
-	if err != nil {
-		c.JSON(status, gin.H{"error": err.Error()})
-		return
-	}
 	cs, err := h.cm.GetClientSet(c.Param("cluster"))
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	req, served, storage, status, err := parseCreate(c, cs)
+	if err != nil {
+		c.JSON(status, gin.H{"error": err.Error()})
 		return
 	}
 	ctx := c.Request.Context()
