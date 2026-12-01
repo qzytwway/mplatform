@@ -25,28 +25,18 @@ import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 
 import { ChatMessage, PageContext } from './ai-chat-types'
-import {
-  buildInputDefaults,
-  buildToolPreview,
-  describeAction,
-} from './ai-chat-utils'
+import { buildInputDefaults } from './ai-chat-utils'
 
 function ToolCallMessage({
   message,
-  onConfirm,
   onDeny,
   onSubmitInput,
 }: {
   message: ChatMessage
-  onConfirm?: (id: string) => void
   onDeny?: (id: string) => void
   onSubmitInput?: (id: string, values: Record<string, unknown>) => void
 }) {
   const { t } = useTranslation()
-  const toolPreview = buildToolPreview(
-    message.pendingAction?.tool || message.toolName,
-    message.pendingAction?.args || message.toolArgs
-  )
   const [expanded, setExpanded] = useState(false)
   const [formValues, setFormValues] = useState<
     Record<string, string | boolean>
@@ -133,16 +123,6 @@ function ToolCallMessage({
           className={`h-3 w-3 transition-transform ${expanded ? 'rotate-90' : ''}`}
         />
       </button>
-      {expanded && toolPreview && (
-        <div className="mt-1 rounded border bg-muted/40 p-2">
-          <div className="mb-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-            {toolPreview.label}
-          </div>
-          <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-all text-xs">
-            {toolPreview.content}
-          </pre>
-        </div>
-      )}
       {expanded && message.toolResult && (
         <pre className="mt-1 max-h-40 overflow-auto rounded bg-muted p-2 text-xs whitespace-pre-wrap break-all">
           {message.toolResult}
@@ -304,48 +284,16 @@ function ToolCallMessage({
           )}
         </div>
       )}
-      {isPending && message.pendingAction && (
-        <div className="mt-1.5 rounded border border-warning/30 bg-warning/5 p-2">
-          <p className="mb-1.5 text-xs font-medium text-foreground">
-            {describeAction(
-              message.pendingAction.tool,
-              message.pendingAction.args
-            )}
-          </p>
-          <div className="flex items-center gap-2">
-            <Button
-              size="sm"
-              variant="default"
-              className="h-6 px-2 text-xs"
-              onClick={() => onConfirm?.(message.id)}
-            >
-              <CheckCircle2 className="mr-1 h-3 w-3" />
-              Confirm
-            </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              className="h-6 px-2 text-xs"
-              onClick={() => onDeny?.(message.id)}
-            >
-              <XCircle className="mr-1 h-3 w-3" />
-              Cancel
-            </Button>
-          </div>
-        </div>
-      )}
     </div>
   )
 }
 
 function MessageBubble({
   message,
-  onConfirm,
   onDeny,
   onSubmitInput,
 }: {
   message: ChatMessage
-  onConfirm?: (id: string) => void
   onDeny?: (id: string) => void
   onSubmitInput?: (id: string, values: Record<string, unknown>) => void
 }) {
@@ -355,7 +303,6 @@ function MessageBubble({
     return (
       <ToolCallMessage
         message={message}
-        onConfirm={onConfirm}
         onDeny={onDeny}
         onSubmitInput={onSubmitInput}
       />
@@ -513,7 +460,6 @@ export function AIChatMessages({
   pageContext,
   isLoading,
   hasActiveToolExecution,
-  onConfirm,
   onDeny,
   onSubmitInput,
   onPromptSelect,
@@ -523,7 +469,6 @@ export function AIChatMessages({
   pageContext: PageContext
   isLoading: boolean
   hasActiveToolExecution: boolean
-  onConfirm?: (id: string) => void
   onDeny?: (id: string) => void
   onSubmitInput?: (id: string, values: Record<string, unknown>) => void
   onPromptSelect: (prompt: string) => void
@@ -539,7 +484,6 @@ export function AIChatMessages({
             <MessageBubble
               key={message.id}
               message={message}
-              onConfirm={onConfirm}
               onDeny={onDeny}
               onSubmitInput={onSubmitInput}
             />

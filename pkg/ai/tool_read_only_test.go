@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
-	"strings"
 	"testing"
 
 	"github.com/gin-gonic/gin"
@@ -51,6 +50,7 @@ func TestExecuteToolRejectsWriteToolsWithoutTouchingCluster(t *testing.T) {
 		{toolName: "update_resource", args: map[string]interface{}{"yaml": updatedYAML}},
 		{toolName: "patch_resource", args: map[string]interface{}{"kind": "ConfigMap", "name": "app-config", "namespace": "default", "patch": `{"data":{"mode":"changed"}}`}},
 		{toolName: "delete_resource", args: map[string]interface{}{"kind": "ConfigMap", "name": "app-config", "namespace": "default"}},
+		{toolName: "exec_in_pod", args: map[string]interface{}{"name": "api", "namespace": "default", "command": []interface{}{"rm", "-rf", "/data"}, "timeout_seconds": float64(10)}},
 	}
 
 	for _, tc := range tests {
@@ -84,6 +84,7 @@ func TestOfferedToolsAreReadOnly(t *testing.T) {
 		"update_resource": true,
 		"patch_resource":  true,
 		"delete_resource": true,
+		"exec_in_pod":     true,
 	}
 	clusters := map[string]*cluster.ClientSet{
 		"without prometheus": nil,
@@ -104,34 +105,6 @@ func TestOfferedToolsAreReadOnly(t *testing.T) {
 				if writeTools[toolName] {
 					t.Errorf("write tool %q is offered to the model", toolName)
 				}
-			}
-		})
-	}
-}
-
-func TestExecInPodNeedsConfirmationAndExecPermission(t *testing.T) {
-	if execInPod, _ := findTool("exec_in_pod"); !execInPod.needsApproval {
-		t.Fatalf("exec_in_pod must wait for user confirmation")
-	}
-
-	args := map[string]interface{}{"name": "api", "namespace": "default", "command": []interface{}{"ls"}, "timeout_seconds": float64(10)}
-	podRole := func(verbs ...string) common.Role {
-		return common.Role{Name: "pods", Clusters: []string{"*"}, Namespaces: []string{"default"}, Resources: []string{"pods"}, Verbs: verbs}
-	}
-	tests := []struct {
-		name       string
-		role       common.Role
-		wantResult string
-		wantError  bool
-	}{
-		{name: "without exec permission", role: podRole("get", "log"), wantResult: "Forbidden:", wantError: true},
-		{name: "with exec permission", role: podRole("exec")},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			result, isError := AuthorizeTool(newToolTestContext(tc.role), &cluster.ClientSet{Name: "test"}, "exec_in_pod", args)
-			if isError != tc.wantError || !strings.HasPrefix(result, tc.wantResult) {
-				t.Fatalf("AuthorizeTool() = (%q, %v), want prefix %q and error %v", result, isError, tc.wantResult, tc.wantError)
 			}
 		})
 	}

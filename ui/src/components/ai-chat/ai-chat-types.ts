@@ -28,6 +28,8 @@ export interface ChatInputRequest {
   fields?: ChatInputField[]
 }
 
+// Kept for chats saved before the AI Assistant became read-only; nothing
+// creates one any more.
 export interface ChatPendingAction {
   sessionId: string
   tool: string

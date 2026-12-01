@@ -30,8 +30,8 @@ func TestEveryToolIsComplete(t *testing.T) {
 		if tool.asksUser == (tool.prepare != nil) {
 			t.Errorf("tool %q must either ask the user or prepare a call, not both and not neither", tool.Name)
 		}
-		if tool.asksUser && (tool.adminOnly || tool.needsApproval) {
-			t.Errorf("tool %q asks the user, so it is neither admin-only nor waiting for approval", tool.Name)
+		if tool.asksUser && (tool.adminOnly) {
+			t.Errorf("tool %q asks the user, so it is not admin-only", tool.Name)
 		}
 	}
 }
@@ -44,7 +44,7 @@ func TestToolWithoutPermissionsIsRefused(t *testing.T) {
 	forgotten := tool{
 		agentToolDefinition: agentToolDefinition{Name: "forgotten"},
 		prepare: func(context.Context, *cluster.ClientSet, map[string]interface{}) (toolCall, error) {
-			return toolCall{run: func(context.Context, pkgmodel.User) (string, bool) {
+			return toolCall{run: func(context.Context) (string, bool) {
 				ran = true
 				return "ran", false
 			}}, nil
@@ -61,16 +61,15 @@ func TestToolWithoutPermissionsIsRefused(t *testing.T) {
 
 // Every Tool the cluster answers prepares a run, and asks for a permission
 // unless it is admin-only: one that asks for none would be offered to the
-// model and refused on every call.
+// model and refused on every call. No permission is for more than reading;
+// the admin-only Tools, which prepare none, are not covered by that.
 func TestEveryToolPreparesARunAndItsPermissions(t *testing.T) {
 	// Arguments that satisfy every Tool; each reads the ones it knows.
 	args := map[string]interface{}{
-		"kind":            "pods",
-		"name":            "api",
-		"namespace":       "default",
-		"command":         []interface{}{"ls"},
-		"timeout_seconds": float64(10),
-		"query":           "up",
+		"kind":      "pods",
+		"name":      "api",
+		"namespace": "default",
+		"query":     "up",
 	}
 	for _, tool := range registeredTools {
 		if tool.asksUser {
@@ -84,6 +83,11 @@ func TestEveryToolPreparesARunAndItsPermissions(t *testing.T) {
 		}
 		if len(call.permissions) == 0 && !tool.adminOnly {
 			t.Errorf("tool %q asks for no permission and is not admin-only", tool.Name)
+		}
+		for _, permission := range call.permissions {
+			if permission.Verb != string(common.VerbGet) && permission.Verb != string(common.VerbLog) {
+				t.Errorf("tool %q needs the verb %q; the AI Assistant only reads", tool.Name, permission.Verb)
+			}
 		}
 	}
 }

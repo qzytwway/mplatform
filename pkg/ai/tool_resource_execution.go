@@ -1,20 +1,14 @@
 package ai
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"fmt"
 	"io"
 	"sort"
 	"strings"
-	"sync"
-	"time"
 
 	"github.com/qzytwway/mplatform/pkg/cluster"
 	"github.com/qzytwway/mplatform/pkg/common"
-	"github.com/qzytwway/mplatform/pkg/kube"
-	pkgmodel "github.com/qzytwway/mplatform/pkg/model"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/labels"
@@ -60,7 +54,7 @@ func prepareResourceTool(execute func(ctx context.Context, cs *cluster.ClientSet
 				Verb:      string(common.VerbGet),
 				Namespace: permissionNamespace(target.resource, target.namespace),
 			}},
-			run: func(ctx context.Context, _ pkgmodel.User) (string, bool) {
+			run: func(ctx context.Context) (string, bool) {
 				return execute(ctx, cs, target, args)
 			},
 		}, nil
@@ -492,7 +486,7 @@ func prepareGetPodLogs(_ context.Context, cs *cluster.ClientSet, args map[string
 	}
 	return toolCall{
 		permissions: []toolPermission{{Resource: string(common.Pods), Verb: string(common.VerbLog), Namespace: namespace}},
-		run: func(ctx context.Context, _ pkgmodel.User) (string, bool) {
+		run: func(ctx context.Context) (string, bool) {
 			return executeGetPodLogs(ctx, cs, name, namespace, args)
 		},
 	}, nil
@@ -536,153 +530,6 @@ func executeGetPodLogs(ctx context.Context, cs *cluster.ClientSet, name, namespa
 	}
 
 	return fmt.Sprintf("Logs for pod %s/%s:\n\n```\n%s\n```", namespace, name, string(logBytes)), false
-}
-
-type execInPodOptions struct {
-	Name      string
-	Namespace string
-	Container string
-	Command   []string
-	Timeout   time.Duration
-}
-
-const maxExecInPodOutputBytes = 1 * 1024 * 1024
-
-type execOutputLimit struct {
-	mu        sync.Mutex
-	remaining int
-	truncated bool
-}
-
-type execOutputWriter struct {
-	limit  *execOutputLimit
-	buffer bytes.Buffer
-}
-
-func (w *execOutputWriter) Write(p []byte) (int, error) {
-	w.limit.mu.Lock()
-	defer w.limit.mu.Unlock()
-
-	written := len(p)
-	if len(p) > w.limit.remaining {
-		p = p[:w.limit.remaining]
-		w.limit.truncated = true
-	}
-	if len(p) > 0 {
-		_, _ = w.buffer.Write(p)
-		w.limit.remaining -= len(p)
-	}
-	return written, nil
-}
-
-func parseExecInPodOptions(args map[string]interface{}) (execInPodOptions, error) {
-	name, err := getRequiredString(args, "name")
-	if err != nil {
-		return execInPodOptions{}, err
-	}
-	namespace, err := getRequiredString(args, "namespace")
-	if err != nil {
-		return execInPodOptions{}, err
-	}
-	container, _ := args["container"].(string)
-	container = strings.TrimSpace(container)
-
-	var command []string
-	switch values := args["command"].(type) {
-	case []string:
-		command = values
-	case []interface{}:
-		command = make([]string, 0, len(values))
-		for _, value := range values {
-			argument, ok := value.(string)
-			if !ok {
-				return execInPodOptions{}, fmt.Errorf("every command argument must be a string")
-			}
-			command = append(command, argument)
-		}
-	}
-	if len(command) == 0 || strings.TrimSpace(command[0]) == "" {
-		return execInPodOptions{}, fmt.Errorf("command is required")
-	}
-	rawTimeout := args["timeout_seconds"]
-	timeoutSeconds, ok := asInt64(rawTimeout)
-	if !ok || timeoutSeconds <= 0 {
-		return execInPodOptions{}, fmt.Errorf("timeout_seconds must be a positive integer")
-	}
-	if value, ok := rawTimeout.(float64); ok && value != float64(timeoutSeconds) {
-		return execInPodOptions{}, fmt.Errorf("timeout_seconds must be a positive integer")
-	}
-	timeout := time.Duration(timeoutSeconds) * time.Second
-	if timeout/time.Second != time.Duration(timeoutSeconds) {
-		return execInPodOptions{}, fmt.Errorf("timeout_seconds is too large")
-	}
-	return execInPodOptions{
-		Name:      name,
-		Namespace: namespace,
-		Container: container,
-		Command:   command,
-		Timeout:   timeout,
-	}, nil
-}
-
-// prepareExecInPod reads the command once, for the permission and for the
-// run.
-func prepareExecInPod(_ context.Context, cs *cluster.ClientSet, args map[string]interface{}) (toolCall, error) {
-	options, err := parseExecInPodOptions(args)
-	if err != nil {
-		return toolCall{}, err
-	}
-	return toolCall{
-		permissions: []toolPermission{{Resource: string(common.Pods), Verb: string(common.VerbExec), Namespace: options.Namespace}},
-		run: func(ctx context.Context, user pkgmodel.User) (string, bool) {
-			return executeExecInPod(ctx, cs, user, options)
-		},
-	}, nil
-}
-
-func executeExecInPod(ctx context.Context, cs *cluster.ClientSet, user pkgmodel.User, options execInPodOptions) (string, bool) {
-	execCtx, cancel := context.WithTimeout(ctx, options.Timeout)
-	defer cancel()
-	outputLimit := &execOutputLimit{remaining: maxExecInPodOutputBytes}
-	stdout := &execOutputWriter{limit: outputLimit}
-	stderr := &execOutputWriter{limit: outputLimit}
-	execErr := cs.K8sClient.ExecCommand(execCtx, kube.ExecOptions{
-		Namespace:     options.Namespace,
-		PodName:       options.Name,
-		ContainerName: options.Container,
-		UserKey:       user.Key(),
-		Command:       options.Command,
-		Stdout:        stdout,
-		Stderr:        stderr,
-	})
-
-	commandJSON, err := json.Marshal(options.Command)
-	if err != nil {
-		return "Error formatting command: " + err.Error(), true
-	}
-	var result strings.Builder
-	fmt.Fprintf(&result, "Command in pod %s/%s", options.Namespace, options.Name)
-	if options.Container != "" {
-		fmt.Fprintf(&result, " (container: %s)", options.Container)
-	}
-	fmt.Fprintf(&result, ": %s (timeout: %s)\n", commandJSON, options.Timeout)
-	if stdout.buffer.Len() > 0 {
-		fmt.Fprintf(&result, "\nstdout:\n%s\n", stdout.buffer.String())
-	}
-	if stderr.buffer.Len() > 0 {
-		fmt.Fprintf(&result, "\nstderr:\n%s\n", stderr.buffer.String())
-	}
-	if outputLimit.truncated {
-		result.WriteString("\nOutput truncated at 1 MiB.\n")
-	}
-	if execErr != nil {
-		fmt.Fprintf(&result, "\nError: %v", execErr)
-		return result.String(), true
-	}
-	if stdout.buffer.Len() == 0 && stderr.buffer.Len() == 0 {
-		result.WriteString("\nCommand completed with no output.")
-	}
-	return result.String(), false
 }
 
 var prepareGetClusterOverview = withPermissions([]toolPermission{

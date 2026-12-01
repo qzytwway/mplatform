@@ -82,11 +82,6 @@ type ToolResultEvent struct {
 	ToolResult ToolResult `json:"tool_result"`
 }
 
-type ConfirmationRequiredEvent struct {
-	SessionID string   `json:"session_id"`
-	ToolCall  ToolCall `json:"tool_call"`
-}
-
 type InputRequiredEvent struct {
 	SessionID string             `json:"session_id"`
 	ToolCall  ToolCall           `json:"tool_call"`
