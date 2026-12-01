@@ -226,16 +226,14 @@ func (h *Handler) CreateService(c *gin.Context) {
 		c.JSON(status, gin.H{"error": err.Error()})
 		return
 	}
-	objects, workload, err := buildServiceObjects(&req, served, storage)
-	if err == nil {
-		objects, err = withPodMonitor(ctx, cs, &req, objects)
-	}
+	composed, err := composeService(ctx, cs, &req, served, storage)
 	if err != nil {
 		c.JSON(createErrorStatus(err), gin.H{"error": err.Error()})
 		return
 	}
+	workload := composed.workload
 
-	err = createObjects(ctx, cs, objects)
+	err = createObjects(ctx, cs, composed.objects)
 	recordHistory(c, cs, crd, "create", nil, workload, err)
 	if err != nil {
 		c.JSON(createErrorStatus(err), gin.H{"error": err.Error()})

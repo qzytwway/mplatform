@@ -109,6 +109,48 @@ func buildServiceObjects(req *serviceRequest, served *model.ServedModel, storage
 	return append(objects, workload), workload, nil
 }
 
+// composedService is everything a request makes of an Inference Service in a
+// cluster, with the parts that are handled on their own named.
+type composedService struct {
+	// objects are in creation order, the workload last.
+	objects  []client.Object
+	workload *unstructured.Unstructured
+	// The rest are nil for a service that has none.
+	router           *appsv1.Deployment
+	storageSecret    *corev1.Secret
+	datasetReference *unstructured.Unstructured
+	podMonitor       *unstructured.Unstructured
+}
+
+// composeService builds what create, preview and edit make of a request in a
+// cluster: its objects, with a PodMonitor where the cluster takes one.
+func composeService(ctx context.Context, cs *cluster.ClientSet, req *serviceRequest, served *model.ServedModel, storage *model.ModelStorage) (*composedService, error) {
+	objects, workload, err := buildServiceObjects(req, served, storage)
+	if err == nil {
+		objects, err = withPodMonitor(ctx, cs, req, objects)
+	}
+	if err != nil {
+		return nil, err
+	}
+	composed := &composedService{objects: objects, workload: workload}
+	for _, object := range objects {
+		switch part := object.(type) {
+		case *appsv1.Deployment:
+			composed.router = part
+		case *corev1.Secret:
+			composed.storageSecret = part
+		case *unstructured.Unstructured:
+			switch part.GroupVersionKind() {
+			case datasetGVK:
+				composed.datasetReference = part
+			case podMonitorGVK:
+				composed.podMonitor = part
+			}
+		}
+	}
+	return composed, nil
+}
+
 // buildDatasetReference returns the Dataset through which a service reads a
 // dataset model kept in another namespace, as pods only mount the claims of
 // their own; nil when it needs none. Fluid creates its claim, of the same name.
