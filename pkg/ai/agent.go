@@ -350,7 +350,9 @@ func (a *Agent) runConversation(
 			Tools:        tools,
 			Model:        a.model,
 			MaxTokens:    a.maxTokens,
-		}, sendEvent)
+		}, func(blockType, text string) {
+			sendEvent(AgentEvent{Type: "message_delta", Data: MessageDeltaEvent{BlockType: blockType, Content: text}})
+		})
 		if err != nil {
 			klog.Errorf("AI generation error: %v", err)
 			sendEvent(AgentEvent{Type: "error", Data: ErrorEvent{Message: fmt.Sprintf("AI error: %v", err)}})

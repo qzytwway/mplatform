@@ -24,13 +24,18 @@ import (
 // scriptedModel answers each request with the next message of a script, and
 // keeps what it was asked.
 type scriptedModel struct {
-	script   []AgentMessage
+	script []AgentMessage
+	// streams are the pieces it streams before each message.
+	streams  []streamedPiece
 	err      error
 	requests []providerRequest
 }
 
-func (m *scriptedModel) Stream(_ context.Context, request providerRequest, _ func(AgentEvent)) (AgentMessage, error) {
+func (m *scriptedModel) Stream(_ context.Context, request providerRequest, streamed func(blockType, text string)) (AgentMessage, error) {
 	m.requests = append(m.requests, request)
+	for _, piece := range m.streams {
+		streamed(piece.block, piece.text)
+	}
 	if m.err != nil {
 		return AgentMessage{}, m.err
 	}
@@ -162,6 +167,25 @@ func assertEvents(t *testing.T, c *conversation, want ...string) {
 	t.Helper()
 	if got := c.eventTypes(); strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("events = %v, want %v", got, want)
+	}
+}
+
+func TestConversationShowsTheAnswerAsItArrives(t *testing.T) {
+	c := newConversation(t, says("All good."))
+	c.model.streams = []streamedPiece{{contentBlockThinking, "hm"}, {contentBlockText, "All "}, {contentBlockText, "good."}}
+
+	c.ask(chatContext(1, allPermissionsRole), "How is the cluster?")
+
+	assertEvents(t, c, "message_delta", "message_delta", "message_delta", "message_end")
+	want := []interface{}{
+		MessageDeltaEvent{BlockType: contentBlockThinking, Content: "hm"},
+		MessageDeltaEvent{BlockType: contentBlockText, Content: "All "},
+		MessageDeltaEvent{BlockType: contentBlockText, Content: "good."},
+	}
+	for i, data := range want {
+		if c.events[i].Data != data {
+			t.Fatalf("event %d = %+v, want %+v", i, c.events[i].Data, data)
+		}
 	}
 }
 
