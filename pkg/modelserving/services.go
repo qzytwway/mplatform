@@ -509,29 +509,22 @@ func (h *Handler) ScaleService(c *gin.Context) {
 
 // scaleWorkload returns a copy of workload with the requested replica counts.
 func scaleWorkload(workload *unstructured.Unstructured, req *scaleRequest) (*unstructured.Unstructured, error) {
-	scaled := workload.DeepCopy()
+	replicas := map[string]int32{roleDefault: req.Replicas}
 	if !isDisaggregated(workload) {
 		if req.Replicas < 1 {
 			return nil, fmt.Errorf("replicas must be at least 1")
 		}
-		return scaled, unstructured.SetNestedField(scaled.Object, int64(req.Replicas), "spec", "replicas")
-	}
-	if req.PrefillReplicas < 1 || req.DecodeReplicas < 1 {
-		return nil, fmt.Errorf("prefillReplicas and decodeReplicas must be at least 1")
-	}
-	if req.PrefillReplicas > maxPDRoleReplicas || req.DecodeReplicas > maxPDRoleReplicas {
-		return nil, fmt.Errorf("prefillReplicas and decodeReplicas must be at most %d", maxPDRoleReplicas)
-	}
-	replicas := map[string]int32{rolePrefill: req.PrefillReplicas, roleDecode: req.DecodeReplicas}
-	roles, _, _ := unstructured.NestedSlice(scaled.Object, "spec", "roles")
-	for _, item := range roles {
-		role, _ := item.(map[string]any)
-		name, _, _ := unstructured.NestedString(role, "name")
-		if err := unstructured.SetNestedField(role, int64(replicas[name]), "spec", "replicas"); err != nil {
-			return nil, err
+	} else {
+		if req.PrefillReplicas < 1 || req.DecodeReplicas < 1 {
+			return nil, fmt.Errorf("prefillReplicas and decodeReplicas must be at least 1")
 		}
+		if req.PrefillReplicas > maxPDRoleReplicas || req.DecodeReplicas > maxPDRoleReplicas {
+			return nil, fmt.Errorf("prefillReplicas and decodeReplicas must be at most %d", maxPDRoleReplicas)
+		}
+		replicas = map[string]int32{rolePrefill: req.PrefillReplicas, roleDecode: req.DecodeReplicas}
 	}
-	return scaled, unstructured.SetNestedSlice(scaled.Object, roles, "spec", "roles")
+	scaled := workload.DeepCopy()
+	return scaled, setRoleReplicas(scaled, replicas)
 }
 
 func (h *Handler) DeleteService(c *gin.Context) {
