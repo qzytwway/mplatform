@@ -40,7 +40,6 @@ export function AIChatPanel({
     history,
     currentSessionId,
     sendMessage,
-    executeAction,
     submitInput,
     denyAction,
     stopGeneration,
@@ -240,7 +239,6 @@ export function AIChatPanel({
         pageContext={pageContext}
         isLoading={isLoading}
         hasActiveToolExecution={hasActiveToolExecution}
-        onConfirm={executeAction}
         onDeny={denyAction}
         onSubmitInput={submitInput}
         onPromptSelect={handlePromptSelect}

@@ -272,33 +272,6 @@ export function useAIChat() {
           )
           break
         }
-        case 'confirmation_required': {
-          const { tool_call, session_id } = data as {
-            session_id: string
-            tool_call: {
-              id: string
-              name: string
-              arguments?: Record<string, unknown>
-            }
-          }
-          if (!session_id) {
-            appendAssistantError(
-              `Missing session id for pending action ${tool_call.name}`
-            )
-            break
-          }
-          updateToolMessage(tool_call.id, tool_call.name, (message) => ({
-            ...message,
-            content: `${tool_call.name} requires confirmation`,
-            pendingAction: {
-              tool: tool_call.name,
-              args: tool_call.arguments || {},
-              sessionId: session_id,
-            },
-            actionStatus: 'pending' as const,
-          }))
-          break
-        }
         case 'input_required': {
           const { tool_call, session_id, input } = data as {
             session_id: string
@@ -732,37 +705,6 @@ export function useAIChat() {
     ]
   )
 
-  const executeAction = useCallback(
-    async (messageId: string) => {
-      const msg = messagesRef.current.find((m) => m.id === messageId)
-      if (!msg?.pendingAction) return
-
-      const sessionId = msg.pendingAction.sessionId?.trim()
-      if (!sessionId) {
-        updateMessageById(messageId, (m) => ({
-          ...m,
-          actionStatus: 'error' as const,
-          pendingAction: undefined,
-          toolResult:
-            'This pending action has expired. Please ask the AI to generate the action again.',
-          content: `${msg.toolName} failed`,
-        }))
-        return
-      }
-
-      await continueSession({
-        messageId,
-        sessionId,
-        body: { sessionId, action: 'confirm' },
-        statusText: 'executing',
-        clearFields: { pendingAction: undefined },
-        errorFields: {},
-        toolName: msg.toolName,
-      })
-    },
-    [continueSession, updateMessageById]
-  )
-
   const submitInput = useCallback(
     async (messageId: string, values: Record<string, unknown>) => {
       const msg = messagesRef.current.find((m) => m.id === messageId)
@@ -865,7 +807,6 @@ export function useAIChat() {
     history: state.history,
     currentSessionId: state.currentSessionId,
     sendMessage,
-    executeAction,
     submitInput,
     denyAction,
     clearMessages,
