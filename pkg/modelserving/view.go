@@ -95,23 +95,22 @@ func describeService(ctx context.Context, cs *cluster.ClientSet, workload *unstr
 		Endpoint:   fmt.Sprintf("http://%s.%s.svc:%d/v1", workload.GetName(), workload.GetNamespace(), servingPort),
 		CreatedAt:  workload.GetCreationTimestamp().Time,
 	}
-	template, _, _ := unstructured.NestedMap(workload.Object, "spec", "leaderWorkerTemplate")
+	roles := engineRoles(workload)
 	if isDisaggregated(workload) {
-		roles, err := pdRoles(ctx, cs, workload, router)
+		pd, err := pdRoles(ctx, cs, workload, roles)
 		if err != nil {
 			return service, err
 		}
-		service.Roles = roles
-		template, _, _ = unstructured.NestedMap(pdRoleSpecs(workload)[rolePrefill], "leaderWorkerTemplate")
+		service.Roles = pd
 	} else {
-		replicas, _, _ := unstructured.NestedInt64(workload.Object, "spec", "replicas")
 		ready, _, _ := unstructured.NestedInt64(workload.Object, "status", "readyReplicas")
-		service.Roles = []serviceRole{{Name: roleDefault, Replicas: int32(replicas), ReadyReplicas: int32(ready)}}
-		if isRoutedByLLMD(workload) {
-			service.Roles = append(service.Roles, routerRole(router))
-		}
+		service.Roles = []serviceRole{{Name: roleDefault, Replicas: roles[0].replicas(), ReadyReplicas: int32(ready)}}
 	}
-	service.GroupSize, service.Image, service.GPUCount, service.VGPU = readGroupTemplate(template)
+	if hasRouter(workload) {
+		service.Roles = append(service.Roles, routerRole(router))
+	}
+	// The service is shown with the groups of its first Role.
+	service.GroupSize, service.Image, service.GPUCount, service.VGPU = readGroupTemplate(roles[0].template())
 	service.Ready = true
 	for i := range service.Roles {
 		role := &service.Roles[i]
@@ -151,42 +150,25 @@ func readGroupTemplate(template map[string]any) (groupSize int64, image string, 
 	return groupSize, image, gpuCount, vgpu
 }
 
-// pdRoleSpecs returns the spec of each DisaggregatedSet role by role name.
-func pdRoleSpecs(workload *unstructured.Unstructured) map[string]map[string]any {
-	specs := map[string]map[string]any{}
-	roles, _, _ := unstructured.NestedSlice(workload.Object, "spec", "roles")
-	for _, item := range roles {
-		role, _ := item.(map[string]any)
-		name, _, _ := unstructured.NestedString(role, "name")
-		specs[name], _, _ = unstructured.NestedMap(role, "spec")
-	}
-	return specs
-}
-
 // pdRoles counts ready prefill and decode replicas on the child
 // LeaderWorkerSets, of which a role has one per revision during a rollout.
-func pdRoles(ctx context.Context, cs *cluster.ClientSet, workload *unstructured.Unstructured, router *appsv1.Deployment) ([]serviceRole, error) {
-	children := &unstructured.UnstructuredList{}
-	children.SetGroupVersionKind(lwsGVK)
-	if err := cs.K8sClient.List(ctx, children, client.InNamespace(workload.GetNamespace()),
-		client.MatchingLabels{disaggregatedSetNameLabel: workload.GetName()}); err != nil {
+func pdRoles(ctx context.Context, cs *cluster.ClientSet, workload *unstructured.Unstructured, engine []engineRole) ([]serviceRole, error) {
+	children, err := childWorkloads(ctx, cs, workload)
+	if err != nil {
 		return nil, err
 	}
 	ready := map[string]int64{}
-	for _, child := range children.Items {
+	for _, child := range children {
 		childReady, _, _ := unstructured.NestedInt64(child.Object, "status", "readyReplicas")
 		ready[child.GetLabels()[disaggregatedSetRoleLabel]] += childReady
 	}
-	specs := pdRoleSpecs(workload)
 	roles := []serviceRole{}
-	for _, name := range []string{rolePrefill, roleDecode} {
-		replicas, _, _ := unstructured.NestedInt64(specs[name], "replicas")
-		template, _, _ := unstructured.NestedMap(specs[name], "leaderWorkerTemplate")
-		role := serviceRole{Name: name, Replicas: int32(replicas), ReadyReplicas: int32(ready[name])}
-		role.GroupSize, _, role.GPUCount, _ = readGroupTemplate(template)
+	for _, item := range engine {
+		role := serviceRole{Name: item.name, Replicas: item.replicas(), ReadyReplicas: int32(ready[item.name])}
+		role.GroupSize, _, role.GPUCount, _ = readGroupTemplate(item.template())
 		roles = append(roles, role)
 	}
-	return append(roles, routerRole(router)), nil
+	return roles, nil
 }
 
 // routerRole reports a service's router, which may be missing.

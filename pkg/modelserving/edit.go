@@ -38,15 +38,15 @@ func storedRequest(workload *unstructured.Unstructured) (*serviceRequest, error)
 // keepReplicas sets the replica counts of req to the service's current ones,
 // which scaling changes without editing the recorded request.
 func keepReplicas(req *serviceRequest, workload *unstructured.Unstructured) {
-	if req.PD == nil {
-		replicas, _, _ := unstructured.NestedInt64(workload.Object, "spec", "replicas")
-		req.Replicas = int32(replicas)
-		return
+	replicas := map[string]int32{}
+	for _, role := range engineRoles(workload) {
+		replicas[role.name] = role.replicas()
 	}
-	specs := pdRoleSpecs(workload)
-	prefill, _, _ := unstructured.NestedInt64(specs[rolePrefill], "replicas")
-	decode, _, _ := unstructured.NestedInt64(specs[roleDecode], "replicas")
-	req.PD.Prefill.Replicas, req.PD.Decode.Replicas = int32(prefill), int32(decode)
+	// A PD request leaves the service's own count at zero.
+	req.Replicas = replicas[roleDefault]
+	if req.PD != nil {
+		req.PD.Prefill.Replicas, req.PD.Decode.Replicas = replicas[rolePrefill], replicas[roleDecode]
+	}
 }
 
 // GetServiceRequest returns the request the edit form of a service starts

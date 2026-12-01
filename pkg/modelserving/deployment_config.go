@@ -85,18 +85,18 @@ type resourceQuantity struct {
 // router, which may be nil.
 func readDeploymentConfig(workload *unstructured.Unstructured, router *appsv1.Deployment) (*deploymentConfig, error) {
 	config := &deploymentConfig{Routing: workload.GetAnnotations()[routingAnnotation]}
-	if !isDisaggregated(workload) {
-		spec, _, _ := unstructured.NestedMap(workload.Object, "spec")
-		role, err := readRoleConfig(roleDefault, spec)
+	for _, role := range engineRoles(workload) {
+		roleConfig, err := readRoleConfig(role.name, role.spec)
 		if err != nil {
 			return nil, err
 		}
-		config.Roles = []roleConfig{role}
-		if router != nil && isRoutedByLLMD(workload) {
-			config.Roles = append(config.Roles, readRouterConfig(router))
-		}
-	} else if err := readPDConfig(config, workload, router); err != nil {
-		return nil, err
+		config.Roles = append(config.Roles, roleConfig)
+	}
+	if isDisaggregated(workload) {
+		readPDTransfer(config, workload)
+	}
+	if router != nil && hasRouter(workload) {
+		config.Roles = append(config.Roles, readRouterConfig(router))
 	}
 	config.RDMA = rdmaModeNone
 	if mode, ok := workload.GetAnnotations()[rdmaAnnotation]; ok {
@@ -107,15 +107,9 @@ func readDeploymentConfig(workload *unstructured.Unstructured, router *appsv1.De
 	return config, nil
 }
 
-func readPDConfig(config *deploymentConfig, workload *unstructured.Unstructured, router *appsv1.Deployment) error {
-	specs := pdRoleSpecs(workload)
-	for _, name := range []string{rolePrefill, roleDecode} {
-		role, err := readRoleConfig(name, specs[name])
-		if err != nil {
-			return err
-		}
-		config.Roles = append(config.Roles, role)
-	}
+// readPDTransfer reads how prefill hands the KV cache to decode, after the
+// Roles are read.
+func readPDTransfer(config *deploymentConfig, workload *unstructured.Unstructured) {
 	annotations := workload.GetAnnotations()
 	config.TransferBackend, config.IBDevices = annotations[transferBackendAnnotation], annotations[ibDevicesAnnotation]
 	// Both roles get the same transfer settings; prefill has them unless
@@ -126,10 +120,6 @@ func readPDConfig(config *deploymentConfig, workload *unstructured.Unstructured,
 			config.TransferBackend, config.IBDevices = backend, ibDevices
 		}
 	}
-	if router != nil {
-		config.Roles = append(config.Roles, readRouterConfig(router))
-	}
-	return nil
 }
 
 // readRouterConfig reads the llm-d Router from its first container, the
