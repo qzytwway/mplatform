@@ -137,7 +137,7 @@ export function ServiceModeFields({
               <Input
                 id="inference-group-size"
                 type="number"
-                min={2}
+                min={options.modes.multi.minGroupSize}
                 value={values.groupSize}
                 onChange={(event) => update({ groupSize: event.target.value })}
                 required

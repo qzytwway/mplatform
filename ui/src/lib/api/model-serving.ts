@@ -363,6 +363,16 @@ export function useServedModels() {
   })
 }
 
+export interface ModeRule {
+  chatOnly: boolean
+  // Empty for a mode without RDMA.
+  rdmaModes: RDMAMode[]
+  // The least nodes of a Replica and GPUs of each node; 0 under PD
+  // disaggregation, whose Roles size their own groups.
+  minGroupSize: number
+  minGPUCount: number
+}
+
 // The Engines a service can run and the limits the backend checks requests
 // against, which only change with the backend.
 export interface ServiceOptions {
@@ -370,6 +380,11 @@ export interface ServiceOptions {
   maxNameLength: number
   maxPDNameLength: number
   maxPDRoleReplicas: number
+  // What each Deployment Mode allows.
+  modes: Record<DeploymentMode, ModeRule>
+  // Whether llm-d routing is kept to chat Models.
+  llmdChatOnly: boolean
+  minGPUMemoryFraction: number
   // The images the llm-d Router runs unless others are given.
   llmd: Required<LLMDImages>
 }

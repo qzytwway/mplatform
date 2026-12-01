@@ -58,6 +58,23 @@ export const SERVICE_OPTIONS: ServiceOptions = {
   maxNameLength: 40,
   maxPDNameLength: 30,
   maxPDRoleReplicas: 100,
+  modes: {
+    single: { chatOnly: false, rdmaModes: [], minGroupSize: 1, minGPUCount: 0 },
+    multi: {
+      chatOnly: true,
+      rdmaModes: ['device-plugin', 'host'],
+      minGroupSize: 2,
+      minGPUCount: 1,
+    },
+    pd: {
+      chatOnly: true,
+      rdmaModes: ['device-plugin'],
+      minGroupSize: 0,
+      minGPUCount: 0,
+    },
+  },
+  llmdChatOnly: true,
+  minGPUMemoryFraction: 0.05,
   llmd: {
     eppImage: 'ghcr.io/llm-d/llm-d-router-endpoint-picker:v1.0.0',
     proxyImage: 'docker.io/envoyproxy/envoy:distroless-v1.33.2',
