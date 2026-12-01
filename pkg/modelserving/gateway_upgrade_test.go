@@ -133,3 +133,32 @@ func TestFailedGatewayUpgradeSavesNoKeys(t *testing.T) {
 	assert.Empty(t, gateway.RedisPassword)
 	assert.NoError(t, cs.K8sClient.Get(context.Background(), redisPodKey, &corev1.Pod{}))
 }
+
+// Redis keeps the quotas on a volume, which needs a StorageClass to name.
+func TestGatewayNeedsADefaultStorageClass(t *testing.T) {
+	const message = `{"error":"the cluster has no default StorageClass, which the gateway's Redis needs to keep quotas"}`
+	t.Run("to be installed", func(t *testing.T) {
+		setupAddonDB(t, addonChart(gatewayChartName, addonChartVersion, ""))
+		useMemoryHelm(t)
+
+		code, body := callAddon(t, fakeClientSet(t), http.MethodPost, "/clusters/:cluster/gateway", `{"nodeHost":"10.0.0.1"}`, (*Handler).InstallGateway)
+
+		assertResponse(t, http.StatusBadRequest, message, code, body)
+		assert.Nil(t, helmRelease(t, gatewayNamespace, gatewayReleaseName))
+		var rows int64
+		require.NoError(t, model.DB.Model(&model.ModelGateway{}).Count(&rows).Error)
+		assert.Zero(t, rows)
+	})
+	t.Run("to be upgraded before it has a Redis volume", func(t *testing.T) {
+		cs := setupGatewayUpgrade(t, "", "")
+		claim := &corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{Namespace: gatewayNamespace, Name: redisClaimName}}
+		require.NoError(t, cs.K8sClient.Delete(context.Background(), claim))
+
+		code, body := callAddon(t, cs, http.MethodPost, gatewayUpgradeRoute, "", (*Handler).UpgradeGateway)
+
+		assertResponse(t, http.StatusBadRequest, message, code, body)
+		var gateway model.ModelGateway
+		require.NoError(t, model.DB.Where("cluster_name = ?", "test").First(&gateway).Error)
+		assert.Empty(t, gateway.QuotaAdminKey)
+	})
+}
