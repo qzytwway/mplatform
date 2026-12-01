@@ -82,7 +82,7 @@ _Avoid_: Rate limit, credit, balance
 ### Add-ons
 
 **Add-on**:
-Third-party software that the platform installs into a cluster for Inference Services to run on: LeaderWorkerSet, Fluid, the GPU Operator, HAMi, and the Higress behind the Gateway.
+Third-party software that the platform installs into a cluster for Inference Services to run on: LeaderWorkerSet, Fluid, the GPU Operator, HAMi, the definitions llm-d routes through, and the Higress behind the Gateway.
 _Avoid_: Component, platform component
 
 ### AI Assistant

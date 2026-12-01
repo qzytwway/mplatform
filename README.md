@@ -256,9 +256,9 @@ kubectl rollout restart deployment/mplatform --namespace mplatform-system
 
 ### llm-d 路由的准备
 
-要用 llm-d 路由，先在“模型服务”工作台安装 llm-d。它装的是 llm-d 路由依赖的两套定义：Gateway API（v1.5.0 标准通道）和 Gateway API Inference Extension 的 InferencePool（v1.6.2，即 llm-d v1.0.0 对应的版本）。两者打包成平台自带的 `llm-d-crds` chart，离线环境也能安装，换版本时用 `make llm-d-crds-chart` 重新构建，详见 [charts/addons/llm-d-crds](charts/addons/llm-d-crds/README.md)。
+要用 llm-d 路由，先在“推理服务”页面安装 llm-d。它装的是 llm-d 路由依赖的两套定义：Gateway API（v1.5.0 标准通道）和 Gateway API Inference Extension 的 InferencePool（v1.6.2，即 llm-d v1.0.0 对应的版本）。两者打包成平台自带的 `llm-d-crds` chart，离线环境也能安装，换版本时用 `make llm-d-crds-chart` 重新构建，详见 [charts/addons/llm-d-crds](charts/addons/llm-d-crds/README.md)。
 
-集群里已经有这些定义（比如由别的网关安装）时，平台不会覆盖它们，安装会被拒绝；llm-d 路由仍可直接使用已有的定义。卸载会删除这些定义以及集群里所有的 InferencePool、Gateway 和 HTTPRoute，所以只要还有这类对象，平台就拒绝卸载。
+集群里已经有其中一套定义（比如别的网关装过 Gateway API，或者之前手工装过 InferencePool）时，平台不会覆盖它，只安装缺少的那一套，llm-d 路由直接使用已有的定义；两套都已存在时没有可装的，安装会被拒绝。卸载会删除平台装的定义以及用它们创建的所有对象（InferencePool、Gateway、HTTPRoute 和其他 Gateway API 路由），所以只要还有这类对象，平台就拒绝卸载；网关自己创建的 GatewayClass 不算。Gateway API 的升级保护策略需要 Kubernetes 1.30，更早的集群不安装它。
 
 llm-d 路由用到的镜像如下。离线环境要先同步它们，再在创建服务时把镜像地址改成内网地址：
 

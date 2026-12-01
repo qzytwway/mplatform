@@ -1,4 +1,13 @@
 {{- /* Read as files: the manifests are upstream's, not templates. */ -}}
+{{- if .Values.gatewayAPI.install }}
 {{ .Files.Get "files/gateway-api.yaml" }}
+{{- /* Guards upgrades of the Gateway API; its API is from Kubernetes 1.30. */ -}}
+{{- if .Capabilities.APIVersions.Has "admissionregistration.k8s.io/v1/ValidatingAdmissionPolicy" }}
+---
+{{ .Files.Get "files/gateway-api-policy.yaml" }}
+{{- end }}
+{{- end }}
+{{- if .Values.inferencePool.install }}
 ---
 {{ .Files.Get "files/inference-extension.yaml" }}
+{{- end }}

@@ -64,6 +64,9 @@ export function LLMDCard() {
 
   if (!status.installed) {
     const chart = status.chart
+    // Nothing is left to install when the cluster has both sets from
+    // elsewhere.
+    const definedElsewhere = status.gatewayAPI && status.inferencePool
     return (
       <Card>
         <CardHeader>
@@ -75,7 +78,11 @@ export function LLMDCard() {
           </p>
           {(status.gatewayAPI || status.inferencePool) && (
             <p className="text-sm text-muted-foreground">
-              {t('modelServing.llmd.crdPresent')}
+              {t(
+                definedElsewhere
+                  ? 'modelServing.llmd.definedElsewhere'
+                  : 'modelServing.llmd.crdPresent'
+              )}
             </p>
           )}
           <div className="space-y-2 rounded-md border bg-muted/40 p-3 text-sm">
@@ -90,7 +97,7 @@ export function LLMDCard() {
           </div>
           <Button
             onClick={() => void handleInstall()}
-            disabled={isInstalling || !chart?.version}
+            disabled={isInstalling || !chart?.version || definedElsewhere}
           >
             {isInstalling
               ? t('modelServing.lws.installing')

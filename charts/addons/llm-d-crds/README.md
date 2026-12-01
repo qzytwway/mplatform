@@ -9,14 +9,21 @@ manifests it wraps; `make llm-d-crds-chart` builds it:
    Inference Extension manifest, which defines InferencePool, and checks each
    against the SHA-256 recorded in the script.
 2. Adds them to the chart as files, which its one template renders as they
-   are.
+   are, after moving the Gateway API's upgrade policy into a file of its own:
+   the policy needs Kubernetes 1.30, later than the definitions do, so the
+   chart renders it only for clusters that have its API.
 3. Checks the rendered chart, and packages it into `chart-packages/`,
    removing the other `llm-d-crds` packages there.
 
 The definitions are templates of the release, not Helm `crds/`, so that
-upgrading the chart upgrades them and uninstalling it removes them. The
-platform refuses to uninstall while any InferencePool, Gateway or HTTPRoute
-exists, and to install over definitions something else installed.
+upgrading the chart upgrades them and uninstalling it removes them, with
+every object made of them. The platform refuses to uninstall while any such
+object exists, apart from the GatewayClass a gateway makes for itself.
+
+`gatewayAPI.install` and `inferencePool.install` leave a set of definitions
+out. The platform sets them to false for a set the cluster already has from
+elsewhere, such as the Gateway API of another gateway, which it uses as it is
+and does not replace.
 
 | Variable | Default | Effect |
 |---|---|---|

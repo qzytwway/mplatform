@@ -31,6 +31,8 @@ spec:
 const definedElsewhere = definitions.filter(crdInstalled)
 
 let api: ModelServingAPI
+// Whether the test installed the add-on, which is then the suite's to remove.
+let installed = false
 
 async function uninstalled() {
   const status = await api.llmdStatus()
@@ -47,16 +49,21 @@ test.describe('llm-d add-on', () => {
   })
 
   test.beforeEach(async () => {
+    installed = false
     test.skip(
-      definedElsewhere.length > 0 && !(await api.llmdStatus()).installed,
-      `the cluster defines ${definedElsewhere.join(', ')} without the add-on`
+      definedElsewhere.length > 0,
+      `the cluster already defines ${definedElsewhere.join(', ')}`
     )
     await expectJSON(await api.installLLMD(), 201)
+    installed = true
   })
 
-  // Leaves the cluster without the add-on, whatever the test did.
+  // Removes what the test installed, and nothing a cluster had before it.
   test.afterEach(async () => {
-    kubectl(['delete', '-f', '-', '--ignore-not-found'], { input: pool })
+    if (!installed) return
+    if (crdInstalled(definitions[2])) {
+      kubectl(['delete', '-f', '-', '--ignore-not-found'], { input: pool })
+    }
     await api.uninstallLLMD()
     await waitFor('the llm-d release to be removed', uninstalled)
   })

@@ -2814,12 +2814,13 @@
     "llmd": {
       "title": "llm-d",
       "description": "可选组件。llm-d 把每个请求发给提示词缓存命中最多、负载最低的副本，PD 分离也由它来路由。安装它会在当前集群里添加 Gateway API 和 InferencePool 的资源定义，本身不运行任何程序。",
-      "crdPresent": "当前集群已有其中一部分资源定义，但不是由本平台安装的。llm-d 路由会直接使用它们，平台不会覆盖安装。",
+      "crdPresent": "当前集群已有其中一部分资源定义，但不是由本平台安装的。平台只安装缺少的部分，llm-d 路由会直接使用已有的定义。",
+      "definedElsewhere": "当前集群已有这些资源定义，但不是由本平台安装的。llm-d 路由会直接使用它们，无需安装。",
       "installed": "llm-d 已安装",
       "messages": {
         "installed": "llm-d 已安装",
         "uninstalled": "llm-d 已卸载",
-        "uninstallNote": "请先删除走 llm-d 路由的推理服务，以及当前集群中其他所有的 InferencePool、Gateway 和 HTTPRoute：卸载会删除它们的资源定义。"
+        "uninstallNote": "请先删除走 llm-d 路由的推理服务，以及当前集群中其他所有的 InferencePool、Gateway、HTTPRoute 和其他 Gateway API 路由：卸载会删除本平台安装的资源定义，以及用它们创建的所有对象。"
       }
     },
     "fluid": {

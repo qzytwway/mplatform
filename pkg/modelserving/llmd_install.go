@@ -2,12 +2,14 @@ package modelserving
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
 	"github.com/qzytwway/mplatform/pkg/cluster"
 	chart "helm.sh/helm/v4/pkg/chart/v2"
+	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 )
@@ -18,6 +20,7 @@ import (
 // as chart llm-d-crds, which the platform builds from the upstream manifests
 // (make llm-d-crds-chart), so that they install offline like the other
 // add-ons. Its release only holds definitions and needs a namespace to live in.
+// The chart installs each set unless told not to.
 const (
 	llmdChartName     = "llm-d-crds"
 	llmdReleaseName   = "llm-d-crds"
@@ -25,70 +28,131 @@ const (
 	testedLLMDVersion = "1.6.2-mplatform.1"
 
 	httpRouteCRD = "httproutes.gateway.networking.k8s.io"
-	gatewayCRD   = "gateways.gateway.networking.k8s.io"
 )
 
 var (
 	llmdRelease = addonRelease{llmdChartName, llmdReleaseName, llmdNamespace}
-	llmdAddon   = addon{release: llmdRelease, title: "llm-d", values: llmdValues, admit: admitLLMD, inUse: llmdInUse}
+	llmdAddon   = addon{release: llmdRelease, title: "llm-d", values: llmdValues, clusterValues: llmdClusterValues, admit: admitLLMD, inUse: llmdInUse}
 
-	// llmdDefinitions are the kinds whose objects stop existing when the
-	// add-on is uninstalled, by the CRD that defines each.
-	llmdDefinitions = []struct {
-		crd string
-		gvk schema.GroupVersionKind
-	}{
-		{inferencePoolCRD, inferencePoolGVK},
-		{httpRouteCRD, schema.GroupVersionKind{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "HTTPRoute"}},
-		{gatewayCRD, schema.GroupVersionKind{Group: "gateway.networking.k8s.io", Version: "v1", Kind: "Gateway"}},
+	// llmdSets are the sets of definitions the chart installs, by the API
+	// group of each and the value that installs it.
+	llmdSets = map[string]string{
+		"gateway.networking.k8s.io": "gatewayAPI",
+		inferencePoolGVK.Group:      "inferencePool",
 	}
 )
 
+// llmdValues installs both sets, which is what the chart is listed with.
 func llmdValues(*chart.Chart) map[string]any {
-	return map[string]any{}
+	return llmdInstallValues(map[string]bool{})
 }
 
-// admitLLMD refuses to install over definitions something else installed:
-// Helm would not adopt them, and replacing a Gateway API another gateway
-// runs on is not the platform's call.
-//
-// shortcut: a cluster that only has the InferencePool CRD, applied by hand as
-// the platform used to ask, has to remove it first; adopt it with Helm's
-// TakeOwnership when that turns out to be common.
+func llmdInstallValues(defined map[string]bool) map[string]any {
+	values := map[string]any{}
+	for _, set := range llmdSets {
+		values[set] = map[string]any{"install": !defined[set]}
+	}
+	return values
+}
+
+// llmdDefinitions returns the CRDs of the groups the add-on defines that the
+// cluster has, whoever installed them.
+func llmdDefinitions(ctx context.Context, cs *cluster.ClientSet) ([]apiextensionsv1.CustomResourceDefinition, error) {
+	var crds apiextensionsv1.CustomResourceDefinitionList
+	if err := cs.K8sClient.List(ctx, &crds); err != nil {
+		return nil, err
+	}
+	definitions := []apiextensionsv1.CustomResourceDefinition{}
+	for i := range crds.Items {
+		if llmdSets[crds.Items[i].Spec.Group] != "" {
+			definitions = append(definitions, crds.Items[i])
+		}
+	}
+	return definitions, nil
+}
+
+// definedSets tells which sets the cluster has a definition of.
+func definedSets(definitions []apiextensionsv1.CustomResourceDefinition) map[string]bool {
+	defined := map[string]bool{}
+	for i := range definitions {
+		defined[llmdSets[definitions[i].Spec.Group]] = true
+	}
+	return defined
+}
+
+// llmdClusterValues installs the sets the cluster lacks. One it has from
+// elsewhere, such as the Gateway API of another gateway or an InferencePool
+// definition applied by hand, is used as it is: replacing it is not the
+// platform's call, and Helm would not adopt it.
+func llmdClusterValues(ctx context.Context, cs *cluster.ClientSet, _ *chart.Chart) (map[string]any, error) {
+	definitions, err := llmdDefinitions(ctx, cs)
+	if err != nil {
+		return nil, err
+	}
+	return llmdInstallValues(definedSets(definitions)), nil
+}
+
+// admitLLMD refuses to install when the cluster has both sets already. An
+// installed add-on is left to the install to refuse, as its definitions are
+// its own.
 func admitLLMD(ctx context.Context, cs *cluster.ClientSet, _ *chart.Chart) (int, error) {
-	for _, definition := range llmdDefinitions {
-		installed, err := crdInstalled(ctx, cs, definition.crd)
-		if err != nil {
-			return http.StatusInternalServerError, err
-		}
-		if installed {
-			return http.StatusConflict, fmt.Errorf("%s is already defined in this cluster, not by this platform; remove its definition to install llm-d from here", definition.gvk.Kind)
-		}
+	installed, err := llmdRelease.installed(cs)
+	if err != nil {
+		return http.StatusInternalServerError, err
+	}
+	if installed {
+		return http.StatusOK, nil
+	}
+	definitions, err := llmdDefinitions(ctx, cs)
+	if err != nil {
+		return http.StatusInternalServerError, err
+	}
+	if len(definedSets(definitions)) == len(llmdSets) {
+		return http.StatusConflict, errors.New("the Gateway API and the InferencePool are already defined in this cluster, not by this platform; llm-d routing uses them as they are")
 	}
 	return http.StatusOK, nil
 }
 
-// llmdInUse keeps the definitions while anything is made of them:
-// uninstalling deletes every such object in the cluster.
+// ownedByLLMD reports whether the add-on's release installed a definition,
+// which Helm records on what it installs.
+func ownedByLLMD(crd *apiextensionsv1.CustomResourceDefinition) bool {
+	return crd.Annotations["meta.helm.sh/release-name"] == llmdReleaseName &&
+		crd.Annotations["meta.helm.sh/release-namespace"] == llmdNamespace
+}
+
+// llmdInUse keeps the add-on while anything is made of a definition it
+// installed: uninstalling deletes every such object in the cluster. A
+// GatewayClass does not count: gateways make their own and make it again.
 func llmdInUse(ctx context.Context, cs *cluster.ClientSet) (string, error) {
-	for _, definition := range llmdDefinitions {
-		installed, err := crdInstalled(ctx, cs, definition.crd)
-		if err != nil {
-			return "", err
-		}
-		if !installed {
+	definitions, err := llmdDefinitions(ctx, cs)
+	if err != nil {
+		return "", err
+	}
+	for i := range definitions {
+		crd := &definitions[i]
+		if !ownedByLLMD(crd) || crd.Spec.Names.Kind == "GatewayClass" {
 			continue
 		}
 		list := &unstructured.UnstructuredList{}
-		list.SetGroupVersionKind(definition.gvk.GroupVersion().WithKind(definition.gvk.Kind + "List"))
+		list.SetGroupVersionKind(schema.GroupVersionKind{Group: crd.Spec.Group, Version: storedVersion(crd), Kind: crd.Spec.Names.Kind + "List"})
 		if err := cs.K8sClient.List(ctx, list); err != nil {
 			return "", err
 		}
 		if len(list.Items) > 0 {
-			return fmt.Sprintf("delete the inference services routed by llm-d and every other %s in this cluster first: uninstalling removes them", definition.gvk.Kind), nil
+			return fmt.Sprintf("delete every %s in this cluster first, including those of inference services routed by llm-d: uninstalling removes them", crd.Spec.Names.Kind), nil
 		}
 	}
 	return "", nil
+}
+
+// storedVersion is the version a definition's objects are kept in.
+func storedVersion(crd *apiextensionsv1.CustomResourceDefinition) string {
+	for _, version := range crd.Spec.Versions {
+		if version.Storage {
+			return version.Name
+		}
+	}
+	return ""
 }
 
 // GetLLMD reports whether the cluster knows the definitions llm-d routes

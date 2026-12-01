@@ -2814,12 +2814,13 @@
     "llmd": {
       "title": "llm-d",
       "description": "Optional. llm-d sends each request to the replica with the most of its prompt cached and the least load, and runs PD disaggregation. Installing it defines the Gateway API and the InferencePool in this cluster; it runs nothing by itself.",
-      "crdPresent": "This cluster already has some of these definitions, not installed by this platform. llm-d routing uses them as they are; the platform will not install over them.",
+      "crdPresent": "This cluster already has part of these definitions, not installed by this platform. The platform installs only what is missing, and llm-d routing uses the rest as it is.",
+      "definedElsewhere": "This cluster already has these definitions, not installed by this platform. llm-d routing uses them as they are; there is nothing to install.",
       "installed": "llm-d installed",
       "messages": {
         "installed": "llm-d installed",
         "uninstalled": "llm-d uninstalled",
-        "uninstallNote": "Delete the inference services routed by llm-d first, and every other InferencePool, Gateway and HTTPRoute in this cluster: uninstalling removes their definitions."
+        "uninstallNote": "Delete the inference services routed by llm-d first, and every other InferencePool, Gateway, HTTPRoute and other Gateway API route in this cluster: uninstalling removes the definitions this platform installed, and every object made of them."
       }
     },
     "fluid": {

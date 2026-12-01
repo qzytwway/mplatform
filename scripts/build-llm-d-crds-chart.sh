@@ -42,17 +42,42 @@ WORK_DIR="$(mktemp -d)"
 trap 'rm -rf "$WORK_DIR"' EXIT
 CHART="$WORK_DIR/llm-d-crds"
 mkdir -p "$CHART/files"
-cp "$SOURCE_DIR/Chart.yaml" "$CHART/"
+cp "$SOURCE_DIR/Chart.yaml" "$SOURCE_DIR/values.yaml" "$CHART/"
 cp -R "$SOURCE_DIR/templates" "$CHART/"
 fetch "gateway-api-$GATEWAY_API_VERSION" "$GATEWAY_API_URL" "$CHART/files/gateway-api.yaml"
 fetch "inference-extension-$INFERENCE_EXTENSION_VERSION" "$INFERENCE_EXTENSION_URL" "$CHART/files/inference-extension.yaml"
 
+# The upgrade policy of the Gateway API needs a newer Kubernetes than its
+# definitions, so the chart renders it apart.
+echo "✂️  Splitting the Gateway API upgrade policy off..."
+python3 - "$CHART/files/gateway-api.yaml" "$CHART/files/gateway-api-policy.yaml" <<'PY'
+import re, sys
+
+source, policy_path = sys.argv[1:]
+documents = [d for d in re.split(r"(?m)^---[ \t]*$", open(source).read()) if d.strip()]
+is_policy = lambda d: re.search(r"(?m)^kind: ValidatingAdmissionPolicy(Binding)?$", d)
+policy = [d for d in documents if is_policy(d)]
+definitions = [d for d in documents if not is_policy(d)]
+if not policy or not definitions:
+    sys.exit("expected both definitions and an upgrade policy in the Gateway API manifest")
+join = lambda docs: "\n---\n".join(d.strip("\n") for d in docs) + "\n"
+open(source, "w").write(join(definitions))
+open(policy_path, "w").write(join(policy))
+PY
+
 echo "🔍 Checking the chart..."
 helm lint "$CHART" >/dev/null || fail "helm lint failed"
-RENDERED="$(helm template llm-d-crds "$CHART" --namespace llm-d-system)"
+RENDERED="$(helm template llm-d-crds "$CHART" --namespace llm-d-system --api-versions admissionregistration.k8s.io/v1/ValidatingAdmissionPolicy)"
 for crd in httproutes.gateway.networking.k8s.io gateways.gateway.networking.k8s.io inferencepools.inference.networking.k8s.io; do
 	grep -q "^  name: $crd$" <<<"$RENDERED" || fail "the chart does not define $crd"
 done
+
+grep -q "^kind: ValidatingAdmissionPolicy$" <<<"$RENDERED" || fail "the chart does not render the Gateway API upgrade policy"
+OLDER="$(helm template llm-d-crds "$CHART" --namespace llm-d-system)"
+grep -q "^kind: ValidatingAdmissionPolicy" <<<"$OLDER" && fail "the chart renders the upgrade policy for a cluster without its API"
+ONLY_POOL="$(helm template llm-d-crds "$CHART" --namespace llm-d-system --set gatewayAPI.install=false)"
+grep -q "^  name: httproutes.gateway.networking.k8s.io$" <<<"$ONLY_POOL" && fail "gatewayAPI.install=false still defines the Gateway API"
+grep -q "^  name: inferencepools.inference.networking.k8s.io$" <<<"$ONLY_POOL" || fail "gatewayAPI.install=false drops the InferencePool"
 
 VERSION="$(awk '/^version:/ { print $2 }' "$CHART/Chart.yaml")"
 echo "📦 Packaging llm-d-crds $VERSION..."
