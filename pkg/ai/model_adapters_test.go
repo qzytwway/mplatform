@@ -471,3 +471,35 @@ func TestAnthropicModelIsSentTheConversation(t *testing.T) {
 		}},
 	}, jsonField(t, body, "messages", 2))
 }
+
+// A conversation that pauses for the user's answer is kept as JSON, which
+// drops the empty arguments of a Tool called without any. A provider takes an
+// object there and refuses null.
+func TestModelsAreSentAnObjectForAToolCalledWithoutArguments(t *testing.T) {
+	kept, err := json.Marshal(toolCallBlock("call_a", "list_clusters", "", map[string]interface{}{}))
+	require.NoError(t, err)
+	var resumed ContentBlock
+	require.NoError(t, json.Unmarshal(kept, &resumed))
+	require.Nil(t, resumed.Arguments)
+	request := providerRequest{Model: "m", MaxTokens: 64, Messages: []AgentMessage{
+		{Role: messageRoleUser, Content: []ContentBlock{{Type: contentBlockText, Text: "Which clusters?"}}},
+		{Role: messageRoleAssistant, Content: []ContentBlock{resumed}},
+	}}
+
+	t.Run("openai", func(t *testing.T) {
+		server := newModelServer(t, http.StatusOK, openAIStream(openAIDelta(`{"content":"ok"}`), openAIFinish("stop")))
+
+		_, err := openAIModel(t, server).Stream(context.Background(), request, func(string, string) {})
+
+		require.NoError(t, err)
+		assert.Equal(t, "{}", jsonField(t, server.requests[0], "messages", 2, "tool_calls", 0, "function", "arguments"))
+	})
+	t.Run("anthropic", func(t *testing.T) {
+		server := newModelServer(t, http.StatusOK, anthropicStream(t, anthropicStart, anthropicEnd("end_turn"), anthropicStop))
+
+		_, err := anthropicModel(t, server).Stream(context.Background(), request, func(string, string) {})
+
+		require.NoError(t, err)
+		assert.Equal(t, map[string]any{}, jsonField(t, server.requests[0], "messages", 1, "content", 0, "input"))
+	})
+}

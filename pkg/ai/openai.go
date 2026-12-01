@@ -69,7 +69,7 @@ func toOpenAIAssistantMessage(message AgentMessage) openai.ChatCompletionMessage
 				ID: block.ToolCallID,
 				Function: openai.ChatCompletionMessageToolCallFunctionParam{
 					Name:      block.ToolName,
-					Arguments: serializedToolArguments(block.RawArguments, block.Arguments),
+					Arguments: serializedToolArguments(block.RawArguments, block.toolArguments()),
 				},
 			})
 		}

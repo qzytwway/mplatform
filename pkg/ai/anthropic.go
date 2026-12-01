@@ -46,7 +46,7 @@ func toAnthropicMessages(messages []AgentMessage) []anthropic.MessageParam {
 			case contentBlockRedactedThinking:
 				blocks = append(blocks, anthropic.NewRedactedThinkingBlock(block.Data))
 			case contentBlockToolCall:
-				blocks = append(blocks, anthropic.NewToolUseBlock(block.ToolCallID, block.Arguments, block.ToolName))
+				blocks = append(blocks, anthropic.NewToolUseBlock(block.ToolCallID, block.toolArguments(), block.ToolName))
 			case contentBlockToolResult:
 				blocks = append(blocks, anthropic.NewToolResultBlock(block.ToolCallID, block.Text, block.IsError))
 			}
