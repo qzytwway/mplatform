@@ -41,8 +41,6 @@ type tool struct {
 	// adminOnly applies RequireAdmin's rule, for what only admins see in the
 	// console. Such a Tool may need no permission beyond that.
 	adminOnly bool
-	// needsApproval makes the conversation wait for the user before the call.
-	needsApproval bool
 	// offered says whether a cluster's conversations get the Tool; nil
 	// offers it everywhere.
 	offered func(cs *cluster.ClientSet) bool
@@ -53,7 +51,7 @@ type tool struct {
 
 type toolCall struct {
 	permissions []toolPermission
-	run         func(ctx context.Context, user pkgmodel.User) (string, bool)
+	run         func(ctx context.Context) (string, bool)
 }
 
 // withPermissions prepares a Tool whose permissions do not depend on its
@@ -62,7 +60,7 @@ func withPermissions(permissions []toolPermission, execute func(ctx context.Cont
 	return func(_ context.Context, cs *cluster.ClientSet, args map[string]interface{}) (toolCall, error) {
 		return toolCall{
 			permissions: permissions,
-			run: func(ctx context.Context, _ pkgmodel.User) (string, bool) {
+			run: func(ctx context.Context) (string, bool) {
 				return execute(ctx, cs, args)
 			},
 		}, nil
@@ -136,23 +134,22 @@ func prepareAuthorized(ctx context.Context, user pkgmodel.User, cs *cluster.Clie
 }
 
 // authorizedCall is prepareAuthorized for the user and Tool of a request.
-func authorizedCall(ctx context.Context, c *gin.Context, cs *cluster.ClientSet, toolName string, args map[string]interface{}) (toolCall, pkgmodel.User, string, bool) {
+func authorizedCall(ctx context.Context, c *gin.Context, cs *cluster.ClientSet, toolName string, args map[string]interface{}) (toolCall, string, bool) {
 	if c == nil {
-		return toolCall{}, pkgmodel.User{}, "Error: authorization context is required", true
+		return toolCall{}, "Error: authorization context is required", true
 	}
 	if cs == nil {
-		return toolCall{}, pkgmodel.User{}, "Error: cluster client is required", true
+		return toolCall{}, "Error: cluster client is required", true
 	}
 	user, ok := currentUserFromGin(c)
 	if !ok {
-		return toolCall{}, pkgmodel.User{}, "Error: authenticated user not found in context", true
+		return toolCall{}, "Error: authenticated user not found in context", true
 	}
 	t, ok := findTool(toolName)
 	if !ok {
-		return toolCall{}, user, unknownTool(toolName), true
+		return toolCall{}, unknownTool(toolName), true
 	}
-	call, result, isError := prepareAuthorized(ctx, user, cs, t, args)
-	return call, user, result, isError
+	return prepareAuthorized(ctx, user, cs, t, args)
 }
 
 // AuthorizeTool reports whether the user of a request may make a call,
@@ -162,17 +159,17 @@ func AuthorizeTool(c *gin.Context, cs *cluster.ClientSet, toolName string, args 
 	if c != nil && c.Request != nil {
 		ctx = c.Request.Context()
 	}
-	_, _, result, isError := authorizedCall(ctx, c, cs, toolName, args)
+	_, result, isError := authorizedCall(ctx, c, cs, toolName, args)
 	return result, isError
 }
 
 // ExecuteTool runs a tool and returns the result as a string.
 func ExecuteTool(ctx context.Context, c *gin.Context, cs *cluster.ClientSet, toolName string, args map[string]interface{}) (string, bool) {
-	call, user, result, isError := authorizedCall(ctx, c, cs, toolName, args)
+	call, result, isError := authorizedCall(ctx, c, cs, toolName, args)
 	if isError {
 		return result, true
 	}
-	return call.run(ctx, user)
+	return call.run(ctx)
 }
 
 func unknownTool(toolName string) string {

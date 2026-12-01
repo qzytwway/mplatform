@@ -14,13 +14,13 @@ type agentToolDefinition struct {
 }
 
 // allTools lists every Tool, in the order the model is told about them. The
-// system prompt in agent.go and the chat UI (ai-chat-utils.ts) name some of
-// them, so a renamed Tool changes there too.
+// system prompt in agent.go names some of them, so a renamed Tool changes
+// there too. Every Tool only reads: the AI Assistant changes nothing.
 func allTools() []tool {
 	tools := []tool{
 		{agentToolDefinition: agentToolDefinition{
 			Name:        requestChoiceTool,
-			Description: "Pause the conversation and ask the user to pick one option by clicking. Use this instead of a free-form follow-up question when the next step is a short list of known choices. Do not use this to confirm a Pod command; exec_in_pod already asks the user for confirmation.",
+			Description: "Pause the conversation and ask the user to pick one option by clicking. Use this instead of a free-form follow-up question when the next step is a short list of known choices.",
 			Properties: map[string]any{
 				"name": map[string]any{
 					"type":        "string",
@@ -40,7 +40,7 @@ func allTools() []tool {
 		}, asksUser: true},
 		{agentToolDefinition: agentToolDefinition{
 			Name:        requestFormTool,
-			Description: "Pause the conversation and ask the user to fill a small structured form. Use this when a few predictable inputs are needed to narrow a diagnosis or tailor advice. Do not use this to confirm a Pod command; exec_in_pod already asks the user for confirmation.",
+			Description: "Pause the conversation and ask the user to fill a small structured form. Use this when a few predictable inputs are needed to narrow a diagnosis or tailor advice.",
 			Properties: map[string]any{
 				"title": map[string]any{
 					"type":        "string",
@@ -181,34 +181,6 @@ func allTools() []tool {
 			},
 			Required: []string{"name", "namespace"},
 		}, prepare: prepareGetPodLogs},
-		{agentToolDefinition: agentToolDefinition{
-			Name:        "exec_in_pod",
-			Description: "Run one non-interactive command in a Pod container and return stdout and stderr. Pass the executable and arguments as an array. Shell syntax is not interpreted unless the command explicitly invokes a shell. The command has no stdin or TTY and requires user confirmation.",
-			Properties: map[string]any{
-				"name": map[string]any{
-					"type":        "string",
-					"description": "Pod name without a namespace prefix.",
-				},
-				"namespace": map[string]any{
-					"type":        "string",
-					"description": "Pod namespace.",
-				},
-				"container": map[string]any{
-					"type":        "string",
-					"description": "Optional container name.",
-				},
-				"command": map[string]any{
-					"type":        "array",
-					"description": "Executable and arguments, one item per argument. Example: [\"cat\", \"/etc/os-release\"].",
-					"items":       map[string]any{"type": "string"},
-				},
-				"timeout_seconds": map[string]any{
-					"type":        "integer",
-					"description": "Positive command timeout in seconds. Choose a duration appropriate for the command.",
-				},
-			},
-			Required: []string{"name", "namespace", "command", "timeout_seconds"},
-		}, needsApproval: true, prepare: prepareExecInPod},
 		{agentToolDefinition: agentToolDefinition{
 			Name:        "get_cluster_overview",
 			Description: "Get a compact overview of cluster nodes, pods, namespaces, and services. Use this as the first step for a broad cluster health check.",

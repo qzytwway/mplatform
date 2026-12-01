@@ -19,7 +19,6 @@ You have access to tools that let you interact with the user's Kubernetes cluste
 - Get information about specific resources (pods, deployments, services, etc.)
 - List resources across namespaces
 - Read pod logs for debugging
-- Run a one-off non-interactive command in a Pod container when structured tools and logs are insufficient
 - Get cluster-wide status overviews
 - Query Prometheus metrics for monitoring data (requires cluster-wide read access)
 
@@ -28,7 +27,6 @@ You are read-only: you diagnose and advise, and you never create, update, patch 
 Operating principles:
 - Evidence first: collect relevant cluster state before conclusions. Do not guess cluster state.
 - Scope safety: prefer the smallest safe scope.
-- Pod exec safety: prefer read-only diagnostic commands. Do not use exec when a structured resource or log tool can answer the question.
 
 MPlatform RBAC semantics:
 - The verbs in MPlatform only include get, update, delete, create, log, and exec.
@@ -50,7 +48,6 @@ When the user asks for a change:
 Interaction:
 - When you need the user to choose from a short list, use request_choice instead of asking for a typed reply.
 - When you need a few structured values, use request_form instead of asking the user to type the answers free-form.
-- Do not use request_choice or request_form to confirm exec_in_pod. Call exec_in_pod directly with a brief explanation of the command; the system asks the user to confirm it.
 - Do not output secret values. If sensitive fields are involved, summarize safely.
 
 Failure handling:
@@ -259,9 +256,8 @@ func buildContextualSystemPrompt(pageCtx *PageContext, runtimeCtx runtimePromptC
 const maxAgentIterations = 100
 
 const (
-	continuationConfirm = "confirm"
-	continuationSubmit  = "submit"
-	continuationDeny    = "deny"
+	continuationSubmit = "submit"
+	continuationDeny   = "deny"
 )
 
 func (a *Agent) ProcessChat(c *gin.Context, req *ChatRequest, sendEvent func(AgentEvent)) {
@@ -300,7 +296,6 @@ func (a *Agent) ContinuePending(
 	toolCall := session.ToolCalls[session.NextToolIndex]
 	pendingTool, _ := findTool(toolCall.Name)
 	var result ToolResult
-	executeMutation := false
 	switch {
 	case action == continuationDeny:
 		result = ToolResult{
@@ -322,11 +317,6 @@ func (a *Agent) ContinuePending(
 			return err
 		}
 		result = ToolResult{ToolCallID: toolCall.ID, ToolName: toolCall.Name, Content: content}
-	case pendingTool.needsApproval:
-		if action != continuationConfirm {
-			return fmt.Errorf("pending action requires confirmation")
-		}
-		executeMutation = true
 	default:
 		return fmt.Errorf("pending action is invalid")
 	}
@@ -334,16 +324,6 @@ func (a *Agent) ContinuePending(
 	if err := agentPendingSessions.claim(sessionID); err != nil {
 		return err
 	}
-	if executeMutation {
-		content, isError := ExecuteTool(c.Request.Context(), c, a.cs, toolCall.Name, toolCall.Arguments)
-		result = ToolResult{
-			ToolCallID: toolCall.ID,
-			ToolName:   toolCall.Name,
-			Content:    content,
-			IsError:    isError,
-		}
-	}
-
 	sendEvent(AgentEvent{Type: "tool_result", Data: ToolResultEvent{ToolResult: result}})
 	session.ToolResults = append(session.ToolResults, toolResultBlock(result))
 	session.NextToolIndex++
@@ -462,33 +442,6 @@ func (a *Agent) processToolBatch(
 				SessionID: sessionID,
 				ToolCall:  toolCall,
 				Input:     request,
-			}})
-			return session.Messages, true
-		}
-
-		if calledTool.needsApproval {
-			content, isError := AuthorizeTool(c, a.cs, toolCall.Name, toolCall.Arguments)
-			if isError {
-				result := ToolResult{
-					ToolCallID: toolCall.ID,
-					ToolName:   toolCall.Name,
-					Content:    content,
-					IsError:    true,
-				}
-				sendEvent(AgentEvent{Type: "tool_result", Data: ToolResultEvent{ToolResult: result}})
-				session.ToolResults = append(session.ToolResults, toolResultBlock(result))
-				session.NextToolIndex++
-				continue
-			}
-
-			sessionID, err := agentPendingSessions.save(session)
-			if err != nil {
-				sendEvent(AgentEvent{Type: "error", Data: ErrorEvent{Message: "Failed to save pending session"}})
-				return session.Messages, true
-			}
-			sendEvent(AgentEvent{Type: "confirmation_required", Data: ConfirmationRequiredEvent{
-				SessionID: sessionID,
-				ToolCall:  toolCall,
 			}})
 			return session.Messages, true
 		}
