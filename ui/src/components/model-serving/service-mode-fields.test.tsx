@@ -1,6 +1,6 @@
 /// <reference types="@testing-library/jest-dom" />
 import { SERVICE_OPTIONS, SGLANG_ENGINE, VLLM_ENGINE } from '@/test/engines'
-import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { InferenceRuntime } from '@/lib/api/model-serving'
@@ -31,27 +31,20 @@ const VALUES: ServiceModeValues = {
   groupSize: '2',
   prefill: ROLE,
   decode: ROLE,
-  transferBackend: 'mooncake-tcp',
-  ibDevices: '',
 }
 
 // What the create dialog holds after switching to vLLM.
-const VLLM_VALUES: Partial<ServiceModeValues> = { transferBackend: 'nixl' }
 
 const IMAGES_DIFFER = 'modelServing.services.roleImagesDiffer'
-const NEEDS_RDMA = 'modelServing.services.transferBackendNeedsRDMA'
-const UCX_HINT = 'modelServing.services.ucxTCPHint'
 const SINGLE_NODE_HINT = 'modelServing.services.nodesPerReplicaVLLMHint'
 const VLLM_IMAGES_MUST_MATCH = 'modelServing.services.roleImagesMustMatchVLLM'
 
 function renderPD(
   patch: Partial<ServiceModeValues>,
   {
-    rdmaEnabled = false,
     runtime = 'sglang',
     onValuesChange = () => {},
   }: {
-    rdmaEnabled?: boolean
     runtime?: InferenceRuntime
     onValuesChange?: (values: ServiceModeValues) => void
   } = {}
@@ -67,26 +60,8 @@ function renderPD(
       options={SERVICE_OPTIONS}
       gpuCountLabel="GPUs per pod"
       service={SERVICE}
-      rdmaEnabled={rdmaEnabled}
     />
   )
-}
-
-// Opens the help next to a field's label, which a focus shows at once, and
-// returns its text.
-async function hintOf(label: string) {
-  const trigger = within(screen.getByText(label).parentElement!).getByRole(
-    'button'
-  )
-  act(() => trigger.focus())
-  return (await screen.findByRole('tooltip')).textContent
-}
-
-// Opens a Radix Select from the keyboard, which jsdom supports, and lists
-// its options.
-function selectOptions(label: string) {
-  fireEvent.keyDown(screen.getByLabelText(label), { key: 'Enter' })
-  return screen.getAllByRole('option').map((option) => option.textContent)
 }
 
 describe('ServiceModeFields in PD mode', () => {
@@ -99,8 +74,7 @@ describe('ServiceModeFields in PD mode', () => {
   it('warns about nothing by default', () => {
     renderPD({})
 
-    for (const warning of [IMAGES_DIFFER, NEEDS_RDMA])
-      expect(screen.queryByText(warning)).not.toBeInTheDocument()
+    expect(screen.queryByText(IMAGES_DIFFER)).not.toBeInTheDocument()
   })
 
   it.each([
@@ -126,7 +100,6 @@ describe('ServiceModeFields in PD mode', () => {
     (_, prefill, decode, rejects) => {
       renderPD(
         {
-          ...VLLM_VALUES,
           prefill: { ...ROLE, ...prefill },
           decode: { ...ROLE, ...decode },
         },
@@ -178,53 +151,10 @@ describe('ServiceModeFields in PD mode', () => {
   })
 
   it.each([
-    ['mooncake without rdma', 'mooncake', false, true],
-    ['mooncake with rdma', 'mooncake', true, false],
-    ['mooncake over tcp without rdma', 'mooncake-tcp', false, false],
-    ['nixl without rdma', 'nixl', false, false],
-  ] as const)(
-    'warns when mooncake lacks rdma: %s',
-    (_, transferBackend, rdmaEnabled, warns) => {
-      renderPD({ transferBackend }, { rdmaEnabled })
-
-      expect(!!screen.queryByText(NEEDS_RDMA)).toBe(warns)
-    }
-  )
-
-  it.each([
-    ['sglang', ['mooncake', 'mooncake-tcp', 'nixl']],
-    ['vllm', ['nixl']],
-  ] as const)('offers the transfer backends of %s', (runtime, backends) => {
-    renderPD(runtime === 'vllm' ? VLLM_VALUES : {}, { runtime })
-
-    expect(selectOptions('modelServing.services.transferBackend')).toEqual(
-      backends.map((item) => `modelServing.services.transferBackends.${item}`)
-    )
-  })
-
-  it('shows nixl selected without mooncake settings for vLLM', async () => {
-    renderPD(VLLM_VALUES, { runtime: 'vllm' })
-
-    expect(
-      screen.getByLabelText('modelServing.services.transferBackend')
-    ).toHaveTextContent('modelServing.services.transferBackends.nixl')
-    expect(await hintOf('modelServing.services.transferBackend')).toBe(
-      'modelServing.services.transferBackendHintVLLM'
-    )
-    expect(
-      screen.queryByText('modelServing.services.transferBackendHints.nixl')
-    ).not.toBeInTheDocument()
-    expect(
-      screen.queryByLabelText('modelServing.services.ibDevices')
-    ).not.toBeInTheDocument()
-    expect(screen.queryByText(NEEDS_RDMA)).not.toBeInTheDocument()
-  })
-
-  it.each([
     ['sglang', false],
     ['vllm', true],
   ] as const)('locks nodes per replica of %s: %s', (runtime, locked) => {
-    renderPD(runtime === 'vllm' ? VLLM_VALUES : {}, { runtime })
+    renderPD({}, { runtime })
 
     for (const role of ['prefill', 'decode']) {
       const input = screen.getByLabelText(
@@ -241,21 +171,6 @@ describe('ServiceModeFields in PD mode', () => {
     }
     expect(screen.queryAllByText(SINGLE_NODE_HINT)).toHaveLength(locked ? 2 : 0)
   })
-
-  it.each([
-    ['vllm without rdma', 'vllm', 'nixl', false, true],
-    ['vllm with rdma', 'vllm', 'nixl', true, false],
-    ['sglang nixl without rdma', 'sglang', 'nixl', false, true],
-    ['sglang nixl with rdma', 'sglang', 'nixl', true, false],
-    ['sglang mooncake over tcp', 'sglang', 'mooncake-tcp', false, false],
-  ] as const)(
-    'suggests UCX over TCP settings: %s',
-    (_, runtime, transferBackend, rdmaEnabled, hints) => {
-      renderPD({ transferBackend }, { runtime, rdmaEnabled })
-
-      expect(!!screen.queryByText(UCX_HINT)).toBe(hints)
-    }
-  )
 
   it.each([
     [

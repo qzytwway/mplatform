@@ -7,11 +7,8 @@ import type {
   InferenceRuntime,
   LLMDImages,
   PDRoleRequest,
-  RDMAMode,
-  RDMARequest,
   TaintEffect,
   Toleration,
-  TransferBackend,
 } from '@/lib/api/model-serving'
 
 // The image a service runs unless one is given, which the backend picks the
@@ -52,8 +49,6 @@ export interface ServiceModeValues {
   groupSize: string
   prefill: PDRoleValues
   decode: PDRoleValues
-  transferBackend: TransferBackend
-  ibDevices: string
 }
 
 // Radix Select items cannot have an empty value; default routes through the
@@ -75,16 +70,6 @@ export interface LLMDImageValues {
   sidecarImage: string
 }
 
-// Radix Select items cannot have an empty value.
-export type RDMAChoice = RDMAMode | 'none'
-
-export interface NetworkValues {
-  rdma: RDMAChoice
-  resource: string
-  resourceCount: string
-  networks: string
-}
-
 export interface ServiceFormValues {
   name: string
   namespace: string
@@ -93,7 +78,6 @@ export interface ServiceFormValues {
   image: string
   mode: DeploymentMode
   modeValues: ServiceModeValues
-  networkValues: NetworkValues
   gpuType: GPUMode
   gpuCount: string
   vgpuMemoryUnit: VGPUMemoryUnit
@@ -127,14 +111,6 @@ export const DEFAULT_PD_ROLE: PDRoleValues = {
   tolerations: '',
 }
 
-// The server defaults a request that names no transfer backend the same way.
-export function defaultTransferBackend(
-  engine: Engine,
-  rdma: RDMAChoice
-): TransferBackend {
-  return rdma === 'none' ? engine.defaultTransfer : engine.defaultRDMATransfer
-}
-
 export function defaultFormValues(engine: Engine): ServiceFormValues {
   return {
     name: '',
@@ -148,14 +124,6 @@ export function defaultFormValues(engine: Engine): ServiceFormValues {
       groupSize: '2',
       prefill: DEFAULT_PD_ROLE,
       decode: DEFAULT_PD_ROLE,
-      transferBackend: engine.defaultTransfer,
-      ibDevices: '',
-    },
-    networkValues: {
-      rdma: 'none',
-      resource: '',
-      resourceCount: '1',
-      networks: '',
     },
     gpuType: 'whole',
     gpuCount: '1',
@@ -289,34 +257,6 @@ function toLLMD(values: LLMDImageValues, mode: DeploymentMode): LLMDImages {
   }
 }
 
-function toRDMA(values: NetworkValues): RDMARequest | undefined {
-  if (values.rdma === 'none') return undefined
-  if (values.rdma === 'host') return { mode: 'host' }
-  return {
-    mode: 'device-plugin',
-    resource: values.resource.trim(),
-    resourceCount: Number(values.resourceCount),
-    networks: values.networks.trim(),
-  }
-}
-
-function fromRDMA(rdma: RDMARequest | null | undefined): NetworkValues {
-  const values: NetworkValues = {
-    rdma: 'none',
-    resource: '',
-    resourceCount: '1',
-    networks: '',
-  }
-  if (!rdma) return values
-  if (rdma.mode === 'host') return { ...values, rdma: 'host' }
-  return {
-    rdma: 'device-plugin',
-    resource: rdma.resource ?? '',
-    resourceCount: String(rdma.resourceCount ?? 1),
-    networks: rdma.networks ?? '',
-  }
-}
-
 export function requestFromFormValues(
   values: ServiceFormValues
 ): CreateInferenceServiceRequest {
@@ -348,14 +288,8 @@ export function requestFromFormValues(
       pd: {
         prefill: toPDRole(modeValues.prefill),
         decode: toPDRole(modeValues.decode),
-        transferBackend: modeValues.transferBackend,
-        ibDevices:
-          modeValues.transferBackend === 'mooncake'
-            ? modeValues.ibDevices.trim()
-            : '',
       },
     }),
-    ...(mode !== 'single' && { rdma: toRDMA(values.networkValues) }),
     ...(values.gpuType === 'vgpu' && {
       vgpu: {
         memory: values.vgpuMemoryUnit === 'mib' ? Number(values.vgpuMemory) : 0,
@@ -408,11 +342,8 @@ export function formValuesFromRequest(
       ...(pd && {
         prefill: fromPDRole(pd.prefill),
         decode: fromPDRole(pd.decode),
-        transferBackend: pd.transferBackend,
-        ibDevices: pd.ibDevices ?? '',
       }),
     },
-    networkValues: fromRDMA(request.rdma),
     gpuType: vgpu ? 'vgpu' : 'whole',
     ...(request.mode !== 'pd' && { gpuCount: String(request.gpuCount) }),
     vgpuMemoryUnit: percentage ? 'percentage' : 'mib',

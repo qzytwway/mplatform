@@ -25,8 +25,6 @@ interface ServiceRoutingFieldsProps {
   defaults: Required<LLMDImages>
   // The i18n key of why llm-d cannot be chosen, if it cannot.
   blocker?: string
-  // A PD service in the node network, which the backend rejects.
-  hostNetworkConflict?: boolean
   // Each routing creates objects the other does not have.
   editing?: boolean
 }
@@ -41,7 +39,6 @@ export function ServiceRoutingFields({
   onImagesChange,
   defaults,
   blocker,
-  hostNetworkConflict = false,
   editing = false,
 }: ServiceRoutingFieldsProps) {
   const { t } = useTranslation()
@@ -109,11 +106,6 @@ export function ServiceRoutingFields({
       {routing === 'llm-d' && (
         <p className="col-span-full text-xs text-muted-foreground">
           {t('modelServing.services.llmdRouterNote')}
-        </p>
-      )}
-      {hostNetworkConflict && (
-        <p className="col-span-full text-xs text-destructive">
-          {t('modelServing.services.llmdHostNetwork')}
         </p>
       )}
       {missingCRD && (

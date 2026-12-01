@@ -7,13 +7,7 @@ import type {
   ServiceOptions,
 } from '@/lib/api/model-serving'
 
-import {
-  ANY_NODE,
-  defaultImage,
-  defaultTransferBackend,
-  type NetworkValues,
-  type ServiceFormValues,
-} from './service-form'
+import { ANY_NODE, defaultImage, type ServiceFormValues } from './service-form'
 import {
   modeBlocker,
   pdRoleImagesDiffer,
@@ -60,35 +54,11 @@ export function changeEngine(
     reasoningParser: '',
     modeValues: {
       ...modeValues,
-      transferBackend: defaultTransferBackend(next, values.networkValues.rdma),
       ...(next.pdSingleNode && {
         prefill: { ...modeValues.prefill, groupSize: '1' },
         decode: { ...modeValues.decode, groupSize: '1' },
       }),
     },
-  }
-}
-
-// The transfer backend follows RDMA being turned on or off, unless another
-// one than the default was chosen.
-export function changeNetwork(
-  values: ServiceFormValues,
-  engine: Engine,
-  networkValues: NetworkValues
-): ServiceFormValues {
-  const { modeValues } = values
-  const followsRDMA =
-    modeValues.transferBackend ===
-    defaultTransferBackend(engine, values.networkValues.rdma)
-  return {
-    ...values,
-    networkValues,
-    ...(followsRDMA && {
-      modeValues: {
-        ...modeValues,
-        transferBackend: defaultTransferBackend(engine, networkValues.rdma),
-      },
-    }),
   }
 }
 
@@ -143,27 +113,11 @@ export function pdRolesNeedOneImage(
   )
 }
 
-// Whether the chosen RDMA mode is one the Deployment Mode may not use, which
-// the backend rejects: PD disaggregation on the host network, as llm-d routes
-// it. The routing fields say why. A mode without RDMA hides the choice.
-export function rdmaModeNotAllowed(
-  values: ServiceFormValues,
-  options: Pick<ServiceOptions, 'modes'>
-): boolean {
-  const { rdma } = values.networkValues
-  const { rdmaModes } = options.modes[values.mode]
-  return rdma !== 'none' && rdmaModes.length > 0 && !rdmaModes.includes(rdma)
-}
-
 export function isIncomplete(
   values: ServiceFormValues,
-  engine: Engine,
-  options: Pick<ServiceOptions, 'modes'>
+  engine: Engine
 ): boolean {
   return (
-    !values.modelId ||
-    !values.namespace ||
-    pdRolesNeedOneImage(values, engine) ||
-    rdmaModeNotAllowed(values, options)
+    !values.modelId || !values.namespace || pdRolesNeedOneImage(values, engine)
   )
 }
