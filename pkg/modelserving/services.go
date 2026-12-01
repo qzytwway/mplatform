@@ -210,14 +210,14 @@ func GetServiceDetail(ctx context.Context, cs *cluster.ClientSet, namespace, nam
 }
 
 func (h *Handler) CreateService(c *gin.Context) {
-	req, served, storage, status, err := parseCreate(c)
-	if err != nil {
-		c.JSON(status, gin.H{"error": err.Error()})
-		return
-	}
 	cs, err := h.cm.GetClientSet(c.Param("cluster"))
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	req, served, storage, status, err := parseCreate(c, cs)
+	if err != nil {
+		c.JSON(status, gin.H{"error": err.Error()})
 		return
 	}
 	ctx := c.Request.Context()
@@ -251,10 +251,13 @@ func (h *Handler) CreateService(c *gin.Context) {
 
 // parseCreate reads the request of a new service with the model it serves,
 // returning the response status for errors.
-func parseCreate(c *gin.Context) (serviceRequest, *model.ServedModel, *model.ModelStorage, int, error) {
+func parseCreate(c *gin.Context, cs *cluster.ClientSet) (serviceRequest, *model.ServedModel, *model.ModelStorage, int, error) {
 	var body serviceRequest
 	if err := c.ShouldBindJSON(&body); err != nil {
 		return serviceRequest{}, nil, nil, http.StatusBadRequest, err
+	}
+	if err := useClusterRDMA(c.Request.Context(), cs, &body); err != nil {
+		return serviceRequest{}, nil, nil, http.StatusInternalServerError, err
 	}
 	req, err := parseServiceRequest(&body)
 	if err != nil {

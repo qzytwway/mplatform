@@ -173,6 +173,9 @@ export interface ModelServingStatus {
   // llm-d routing needs the InferencePool CRD, which the llm-d add-on
   // installs.
   inferencePool: boolean
+  // The RDMA resource every GPU node serves, which services that span nodes
+  // get; empty when the cluster has none.
+  rdmaResource: string
 }
 
 // How requests reach the serving pods: unset for the OpenAI Service; llm-d
@@ -205,7 +208,8 @@ export interface CreateInferenceServiceRequest {
   pd?: {
     prefill: PDRoleRequest
     decode: PDRoleRequest
-    transferBackend: TransferBackend
+    // Left out of requests: it follows the cluster's network.
+    transferBackend?: TransferBackend
     ibDevices?: string
   }
   vgpu?: VGPUSpec
@@ -365,8 +369,6 @@ export function useServedModels() {
 
 export interface ModeRule {
   chatOnly: boolean
-  // Empty for a mode without RDMA.
-  rdmaModes: RDMAMode[]
   // The least nodes of a Replica and GPUs of each node; 0 under PD
   // disaggregation, whose Roles size their own groups.
   minGroupSize: number

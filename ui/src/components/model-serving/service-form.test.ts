@@ -107,6 +107,17 @@ const llmdPD: CreateInferenceServiceRequest = {
   llmd: { eppImage: 'registry.local/epp:1' },
 }
 
+// A recorded request as the form sends it back: without what the cluster's
+// network decides.
+function withoutNetwork(
+  request: CreateInferenceServiceRequest
+): CreateInferenceServiceRequest {
+  const sent = { ...request }
+  delete sent.rdma
+  if (!sent.pd) return sent
+  return { ...sent, pd: { prefill: sent.pd.prefill, decode: sent.pd.decode } }
+}
+
 describe('service form values', () => {
   it.each([
     ['single node with vGPUs', single],
@@ -116,7 +127,18 @@ describe('service form values', () => {
     const engine = request.runtime === 'vllm' ? VLLM_ENGINE : SGLANG_ENGINE
     expect(
       requestFromFormValues(formValuesFromRequest(request, engine))
-    ).toEqual(request)
+    ).toEqual(withoutNetwork(request))
+  })
+
+  // The cluster's network decides them, so an edit sends none of them back.
+  it('leaves the RDMA and KV transfer of a recorded request out', () => {
+    const edited = requestFromFormValues(
+      formValuesFromRequest(pd, SGLANG_ENGINE)
+    )
+
+    expect(edited).not.toHaveProperty('rdma')
+    expect(edited.pd).not.toHaveProperty('transferBackend')
+    expect(edited.pd).not.toHaveProperty('ibDevices')
   })
 
   it('reads the nulls the backend sends for empty fields', () => {

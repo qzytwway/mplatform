@@ -1288,17 +1288,6 @@ test.describe('model serving', () => {
       expect(response.status(), await response.text()).toBe(400)
     })
 
-    test('mooncake over rdma is rejected without rdma', async () => {
-      const response = await api.createService(
-        pdService(
-          'pd-no-rdma',
-          { transferBackend: 'mooncake' },
-          { rdma: undefined }
-        )
-      )
-      expect(response.status(), await response.text()).toBe(400)
-    })
-
     test('a cluster with the PodMonitor CRD gets a PodMonitor per service that scrapes leaders', async () => {
       installPrometheusCRDs()
       // PodMonitors take the labels the cluster's Prometheus selects them by.

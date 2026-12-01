@@ -20,7 +20,7 @@ import (
 
 // previewCluster is a cluster with LWS, DisaggregatedSet and PodMonitors that
 // records the path of each object created in it, as preview names them.
-func previewCluster(t *testing.T, created *[]string) *cluster.ClientSet {
+func previewCluster(t *testing.T, created *[]string, objects ...client.Object) *cluster.ClientSet {
 	t.Helper()
 	var cs *cluster.ClientSet
 	cs = metricsClientSet(t, interceptor.Funcs{
@@ -30,7 +30,7 @@ func previewCluster(t *testing.T, created *[]string) *cluster.ClientSet {
 			*created = append(*created, fmt.Sprintf("%s/%s/%s.yaml", obj.GetNamespace(), gvk.Kind, obj.GetName()))
 			return c.Create(ctx, obj, opts...)
 		},
-	}, crdObject(lwsCRD), crdObject(disaggregatedSetCRD), crdObject(inferencePoolCRD), metricsPodMonitorCRD())
+	}, append(objects, crdObject(lwsCRD), crdObject(disaggregatedSetCRD), crdObject(inferencePoolCRD), metricsPodMonitorCRD())...)
 	// A pd service needs llm-d, whose routing proxy needs sidecar containers.
 	cs.Version = "v1.31.0"
 	return cs

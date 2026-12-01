@@ -7,7 +7,6 @@ import type {
   Engine,
   PDRole,
   ServiceOptions,
-  TransferBackend,
 } from '@/lib/api/model-serving'
 import { Button } from '@/components/ui/button'
 import {
@@ -48,8 +47,6 @@ interface ServiceModeFieldsProps {
   // Labels the per-pod GPU count of PD roles, which follows the GPU type.
   gpuCountLabel: string
   service: ServiceDefaults
-  // Whether an RDMA network is chosen, which Mooncake over RDMA needs.
-  rdmaEnabled: boolean
   // Editing keeps the mode and leaves replicas to scaling.
   editing?: boolean
 }
@@ -64,7 +61,6 @@ export function ServiceModeFields({
   options,
   gpuCountLabel,
   service,
-  rdmaEnabled,
   editing = false,
 }: ServiceModeFieldsProps) {
   const { t } = useTranslation()
@@ -108,7 +104,6 @@ export function ServiceModeFields({
             options={options}
             gpuCountLabel={gpuCountLabel}
             service={service}
-            rdmaEnabled={rdmaEnabled}
             editing={editing}
           />
         </div>
@@ -157,7 +152,6 @@ interface PDFieldsProps {
   options: ServiceOptions
   gpuCountLabel: string
   service: ServiceDefaults
-  rdmaEnabled: boolean
   editing: boolean
 }
 
@@ -168,78 +162,12 @@ function PDFields({
   options,
   gpuCountLabel,
   service,
-  rdmaEnabled,
   editing,
 }: PDFieldsProps) {
   const { t } = useTranslation()
 
   return (
     <>
-      <div className="grid grid-cols-4 gap-4">
-        <div className="space-y-2">
-          <HintLabel
-            htmlFor="inference-transfer-backend"
-            hint={
-              engine.name === 'vllm'
-                ? t('modelServing.services.transferBackendHintVLLM')
-                : t(
-                    `modelServing.services.transferBackendHints.${values.transferBackend}`
-                  )
-            }
-          >
-            {t('modelServing.services.transferBackend')}
-          </HintLabel>
-          {/* Remounts with the Engine's options: in a form, Radix empties a
-              select whose value and options change together. */}
-          <Select
-            key={engine.name}
-            value={values.transferBackend}
-            // Never empty, as a further guard against Radix's reset.
-            onValueChange={(value) =>
-              value && update({ transferBackend: value as TransferBackend })
-            }
-          >
-            <SelectTrigger id="inference-transfer-backend" className="w-full">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {engine.transferBackends.map((item) => (
-                <SelectItem key={item} value={item}>
-                  {t(`modelServing.services.transferBackends.${item}`)}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          {values.transferBackend === 'mooncake' && !rdmaEnabled && (
-            <p className="text-xs text-destructive">
-              {t('modelServing.services.transferBackendNeedsRDMA')}
-            </p>
-          )}
-        </div>
-        {values.transferBackend === 'mooncake' && (
-          <div className="space-y-2">
-            <HintLabel
-              htmlFor="inference-ib-devices"
-              hint={t('modelServing.services.ibDevicesHint')}
-            >
-              {t('modelServing.services.ibDevices')}
-            </HintLabel>
-            <Input
-              id="inference-ib-devices"
-              value={values.ibDevices}
-              onChange={(event) => update({ ibDevices: event.target.value })}
-              placeholder="mlx5_0,mlx5_1"
-              className="font-mono"
-            />
-          </div>
-        )}
-      </div>
-      {/* Long, so it gets the full width rather than its field's column. */}
-      {values.transferBackend === 'nixl' && !rdmaEnabled && (
-        <p className="text-xs text-muted-foreground">
-          {t('modelServing.services.ucxTCPHint')}
-        </p>
-      )}
       {pdRoleImagesDiffer(values, service.image) && (
         <p className="text-xs text-destructive">
           {engine.pdSameImage

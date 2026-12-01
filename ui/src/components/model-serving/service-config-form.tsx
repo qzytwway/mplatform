@@ -56,13 +56,10 @@ import {
   changeGPUType,
   changeMode,
   changeModel,
-  changeNetwork,
   isIncomplete,
-  rdmaModeNotAllowed,
 } from './service-form-changes'
 import { ServiceModeFields } from './service-mode-fields'
 import { modeBlocker, routingBlocker } from './service-modes'
-import { ServiceNetworkFields } from './service-network-fields'
 import { ServicePreviewDialog } from './service-preview-dialog'
 import { ServiceRoutingFields } from './service-routing-fields'
 import { ServiceSchedulingFields } from './service-scheduling-fields'
@@ -126,7 +123,6 @@ export function ServiceConfigForm({
       ? t('modelServing.services.vgpuCount')
       : t('modelServing.services.gpuCount')
 
-  const hostNetworkConflict = rdmaModeNotAllowed(values, options)
   const detailPath = MODEL_SERVING_PATHS.service(values.namespace, values.name)
 
   const save = async () => {
@@ -336,7 +332,6 @@ export function ServiceConfigForm({
               onValuesChange={(next) => set({ modeValues: next })}
               gpuCountLabel={gpuCountLabel}
               service={{ image, cpu: values.cpu, memory: values.memory }}
-              rdmaEnabled={values.networkValues.rdma !== 'none'}
               editing={editing}
             />
           </div>
@@ -355,7 +350,6 @@ export function ServiceConfigForm({
                 onImagesChange={(llmd) => set({ llmd })}
                 defaults={options.llmd}
                 blocker={routingBlocker(modelType, status, options)}
-                hostNetworkConflict={hostNetworkConflict}
                 editing={editing}
               />
             </div>
@@ -530,18 +524,18 @@ export function ServiceConfigForm({
               )}
             </div>
           </FormGroup>
-          {mode !== 'single' && (
+          {/* An edit keeps the network the service was created with, which
+              its detail page shows. */}
+          {mode !== 'single' && !editing && (
             <FormGroup title={t('modelServing.services.sections.network')}>
-              <div className="grid grid-cols-4 gap-4">
-                <ServiceNetworkFields
-                  values={values.networkValues}
-                  onValuesChange={(networkValues) =>
-                    change((current, engine) =>
-                      changeNetwork(current, engine, networkValues)
-                    )
-                  }
-                />
-              </div>
+              {/* Not a choice: the cluster's network decides it. */}
+              <p className="text-sm text-muted-foreground">
+                {status?.rdmaResource
+                  ? t('modelServing.services.networkRDMA', {
+                      resource: status.rdmaResource,
+                    })
+                  : t('modelServing.services.networkPlain')}
+              </p>
             </FormGroup>
           )}
           <FormGroup title={t('modelServing.services.sections.engine')}>
@@ -633,9 +627,7 @@ export function ServiceConfigForm({
         <Button
           type="submit"
           disabled={
-            isSubmitting ||
-            isPreviewing ||
-            isIncomplete(values, engine, options)
+            isSubmitting || isPreviewing || isIncomplete(values, engine)
           }
         >
           {editing

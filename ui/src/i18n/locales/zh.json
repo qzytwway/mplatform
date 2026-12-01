@@ -2347,8 +2347,6 @@
       },
       "llmdRouterNote": "llm-d 路由只运行 1 个副本，这样它能看到所有服务器的缓存和负载。它重启时（例如修改配置后）请求会短暂失败。",
       "llmdRouterFixed": "llm-d 路由固定运行 1 个副本，不在这里伸缩。",
-      "llmdHostNetwork": "PD 分离的服务由 llm-d 路由，不能使用主机网络：否则能连到节点的任何人都可以借 Decode 旁的路由代理转发请求。请把 RDMA 网络改为“设备插件”。",
-      "transferBackendNeedsRDMA": "Mooncake (RDMA) 需要 RDMA 网络。请在下方配置，或改用 Mooncake (TCP)。",
       "roleEnvHint": "每行一个 KEY=VALUE，追加在服务级环境变量之后；与服务级同名的变量以这里为准。",
       "inheritService": "沿用服务设置",
       "nodesPerReplica": "每副本节点数",
@@ -2360,30 +2358,16 @@
         "mooncake-tcp": "Mooncake (TCP)",
         "nixl": "NIXL"
       },
-      "transferBackendHints": {
-        "mooncake": "通过 RDMA 网卡传输 KV Cache，需要在下方配置 RDMA 网络。",
-        "mooncake-tcp": "不需要 RDMA，任何网络都可用，但传输较慢。",
-        "nixl": "需要镜像内置 NIXL，由 UCX 按网络情况选择 RDMA 或 TCP。"
-      },
-      "transferBackendHintVLLM": "vLLM 使用其 NIXL 连接器传输 KV Cache，llm-d 的路由代理也按这种方式交接请求。官方 vLLM 镜像已内置 NIXL，由 UCX 按网络情况选择 RDMA 或 TCP。",
-      "ucxTCPHint": "未配置 RDMA 网络时 UCX 走 TCP，仅适合功能验证或小模型，生产环境请配置 RDMA。可在环境变量中加入 UCX_TLS=tcp,cuda_copy，并调大 UCX_TCP_TX_SEG_SIZE 和 UCX_TCP_RX_SEG_SIZE（例如 256k）以加快传输。",
       "ibDevices": "RDMA 网卡",
-      "ibDevicesHint": "可选，逗号分隔，例如 mlx5_0,mlx5_1。留空则自动检测。",
       "rdma": "RDMA 网络",
+      "networkRDMA": "此集群的 GPU 节点都提供 RDMA（{{resource}}）。这个服务的 Pod 会分到 RDMA 设备，节点之间通过它传输。",
+      "networkPlain": "此集群不是每个 GPU 节点都有 RDMA。这个服务的 Pod 在节点之间走普通网络，速度会慢一些。",
       "rdmaModes": {
-        "none": "不使用",
-        "device-plugin": "设备插件",
-        "host": "主机网络"
+        "none": "未使用（普通网络）",
+        "device-plugin": "已使用（设备插件）",
+        "host": "已使用（主机网络）"
       },
-      "rdmaModeHints": {
-        "none": "节点间通信和 KV 传输走 Pod 网络。",
-        "device-plugin": "通过 RDMA 设备插件（如 NVIDIA Network Operator、SR-IOV）把网卡分配给 Pod，并授予 IPC_LOCK 权限。",
-        "host": "Pod 以特权方式运行在节点网络中，直接使用节点的 RDMA 网卡。命名空间需允许特权 Pod，同一节点上同一端口只能被一个 Pod 占用，因此每个节点最多运行一个推理 Pod。"
-      },
-      "rdmaResource": "RDMA 资源名",
-      "rdmaResourceCount": "每 Pod 资源数",
       "rdmaNetworks": "附加网络 (Multus)",
-      "rdmaNetworksHint": "资源名以设备插件的配置为准。附加网络可选，会写入 Pod 的 k8s.v1.cni.cncf.io/networks 注解，SR-IOV 等需要独立网卡的方案需要填写。",
       "env": "环境变量",
       "envHint": "每行一个 KEY=VALUE，加到所有推理容器，例如 NCCL_IB_GID_INDEX、NCCL_SOCKET_IFNAME。环境变量和参数会以明文保存在工作负载中，不适合存放密钥。",
       "sections": {

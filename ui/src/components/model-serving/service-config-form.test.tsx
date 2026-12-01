@@ -13,10 +13,12 @@ const {
   createInferenceService,
   previewInferenceService,
   updateInferenceService,
+  cluster,
 } = vi.hoisted(() => ({
   createInferenceService: vi.fn(),
   previewInferenceService: vi.fn(),
   updateInferenceService: vi.fn(),
+  cluster: { rdmaResource: '' },
 }))
 
 vi.mock('react-i18next', () => ({
@@ -50,6 +52,7 @@ vi.mock('@/lib/api/model-serving', () => ({
       chart: { name: 'lws' },
       // llm-d, which PD needs.
       inferencePool: true,
+      rdmaResource: cluster.rdmaResource,
     },
   }),
   useGPUComponents: () => ({ data: { hami: { installed: false } } }),
@@ -75,6 +78,7 @@ describe('ServiceConfigForm when creating', () => {
     Element.prototype.scrollIntoView = vi.fn()
     Element.prototype.hasPointerCapture = vi.fn(() => false)
     Element.prototype.releasePointerCapture = vi.fn()
+    cluster.rdmaResource = ''
     createInferenceService.mockResolvedValue({})
     previewInferenceService.mockResolvedValue({
       resources: [],
@@ -104,36 +108,27 @@ describe('ServiceConfigForm when creating', () => {
     expect(imageInput()).toHaveValue('my/vllm:dev')
   })
 
-  it('follows RDMA with the transfer backend until another is chosen', () => {
-    const transfer = () =>
-      screen.getByLabelText('modelServing.services.transferBackend')
-    const chooseRDMA = (mode: string) =>
-      choose(
-        'modelServing.services.rdma',
-        `modelServing.services.rdmaModes.${mode}`
-      )
+  it('says which network a service that spans nodes runs over', () => {
+    const line = (key: string) =>
+      screen.queryByText(`modelServing.services.${key}`)
+    // A single node talks to no other.
+    expect(line('networkPlain')).not.toBeInTheDocument()
+
+    chooseMode('multi')
+    expect(line('networkPlain')).toBeVisible()
+    expect(line('networkRDMA')).not.toBeInTheDocument()
+
+    cluster.rdmaResource = 'rdma/hca'
     chooseMode('pd')
-    chooseRuntime('SGLang')
-
-    chooseRDMA('device-plugin')
-    expect(transfer()).toHaveTextContent(
-      'modelServing.services.transferBackends.mooncake'
-    )
-    expect(transfer()).not.toHaveTextContent('mooncake-tcp')
-
-    chooseRDMA('none')
-    expect(transfer()).toHaveTextContent(
-      'modelServing.services.transferBackends.mooncake-tcp'
-    )
-
-    choose(
-      'modelServing.services.transferBackend',
-      'modelServing.services.transferBackends.nixl'
-    )
-    chooseRDMA('host')
-    expect(transfer()).toHaveTextContent(
-      'modelServing.services.transferBackends.nixl'
-    )
+    expect(line('networkRDMA')).toBeVisible()
+    expect(line('networkPlain')).not.toBeInTheDocument()
+    // Nothing about the network is chosen.
+    expect(
+      screen.queryByLabelText('modelServing.services.rdma')
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByLabelText('modelServing.services.transferBackend')
+    ).not.toBeInTheDocument()
   })
 
   it('offers PD with vLLM', () => {
@@ -147,28 +142,17 @@ describe('ServiceConfigForm when creating', () => {
   })
 
   it('follows the runtime in PD mode', () => {
-    const transfer = () =>
-      screen.getByLabelText('modelServing.services.transferBackend')
     const prefillNodes = () =>
       document.getElementById('inference-prefill-group-size')
     chooseMode('pd')
-    expect(transfer()).toHaveTextContent(
-      'modelServing.services.transferBackends.nixl'
-    )
 
     chooseRuntime('SGLang')
     expect(imageInput()).toHaveValue('lmsysorg/sglang:latest')
-    expect(transfer()).toHaveTextContent(
-      'modelServing.services.transferBackends.mooncake-tcp'
-    )
     fireEvent.change(prefillNodes()!, { target: { value: '2' } })
     expect(prefillNodes()).toHaveValue(2)
 
     chooseRuntime('vLLM')
     expect(imageInput()).toHaveValue(VLLM_PD_IMAGE)
-    expect(transfer()).toHaveTextContent(
-      'modelServing.services.transferBackends.nixl'
-    )
     expect(prefillNodes()).toHaveValue(1)
     expect(prefillNodes()).toBeDisabled()
   })
@@ -204,7 +188,7 @@ describe('ServiceConfigForm when creating', () => {
     expect(create()).toBeEnabled()
   })
 
-  it('creates a vLLM PD service over NIXL', async () => {
+  it('creates a vLLM PD service without choosing its network', async () => {
     fireEvent.change(document.getElementById('inference-name')!, {
       target: { value: 'qwen-pd' },
     })
@@ -235,11 +219,11 @@ describe('ServiceConfigForm when creating', () => {
       pd: {
         prefill: { replicas: 1, groupSize: 1, gpuCount: 1 },
         decode: { replicas: 1, groupSize: 1, gpuCount: 1 },
-        transferBackend: 'nixl',
-        ibDevices: '',
       },
     })
-    expect(request.rdma).toBeUndefined()
+    expect(request).not.toHaveProperty('rdma')
+    expect(request.pd).not.toHaveProperty('transferBackend')
+    expect(request.pd).not.toHaveProperty('ibDevices')
   })
 })
 
@@ -321,6 +305,12 @@ describe('ServiceConfigForm when editing', () => {
     ).toBeVisible()
   })
 
+  it('says nothing of the cluster network, as an edit keeps the service on its own', () => {
+    expect(
+      screen.queryByText('modelServing.services.networkPlain')
+    ).not.toBeInTheDocument()
+  })
+
   it('saves the edited request under the service name', async () => {
     fireEvent.change(imageInput()!, { target: { value: 'my/sglang:next' } })
     // Nothing is scheduled yet, so the section starts closed.
@@ -339,13 +329,15 @@ describe('ServiceConfigForm when editing', () => {
     const [cluster, namespace, name, request] =
       updateInferenceService.mock.calls[0]
     expect([cluster, namespace, name]).toEqual(['dev', 'ai', 'qwen-pd'])
+    // What the cluster's network decides was recorded, and is not sent back.
+    const { prefill, decode } = recordedPD.pd!
     expect(request).toEqual({
       ...recordedPD,
+      pd: { prefill, decode },
       image: 'my/sglang:next',
       tolerations: [
         { key: 'nvidia.com/gpu', operator: 'Exists', effect: 'NoSchedule' },
       ],
-      rdma: undefined,
     })
   })
 })

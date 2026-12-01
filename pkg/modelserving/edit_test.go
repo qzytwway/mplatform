@@ -45,6 +45,8 @@ func TestUpdateServiceHandler(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	body := pdBody()
 	body.ModelID = served.ID
+	// What the cluster's RDMA alone would not give a service.
+	body.RDMA.Networks, body.PD.IBDevices = "default/rdma-net", "mlx5_0"
 	created := parseTestRequest(t, body)
 	tests := []struct {
 		name       string
@@ -61,6 +63,15 @@ func TestUpdateServiceHandler(t *testing.T) {
 	}{
 		{
 			name:    "rolls the new templates and keeps replicas and the gateway's annotations",
+			status:  http.StatusOK,
+			calls:   []string{"update", "patch"},
+			updated: true,
+			prefill: 2,
+		},
+		{
+			// The form sends none of it back.
+			name:    "keeps the network the service was created with",
+			edit:    func(r *serviceRequest) { r.RDMA, r.PD.TransferBackend, r.PD.IBDevices = nil, "", "" },
 			status:  http.StatusOK,
 			calls:   []string{"update", "patch"},
 			updated: true,
@@ -205,6 +216,9 @@ func TestUpdateServiceHandler(t *testing.T) {
 			assert.Equal(t, "my/sglang:next", recorded.Image)
 			assert.Equal(t, int32(tt.prefill), recorded.PD.Prefill.Replicas)
 			assert.Equal(t, "qwen-pd", recorded.Name)
+			assert.Equal(t, created.RDMA, recorded.RDMA)
+			assert.Equal(t, created.PD.TransferBackend, recorded.PD.TransferBackend)
+			assert.Equal(t, created.PD.IBDevices, recorded.PD.IBDevices)
 		})
 	}
 }

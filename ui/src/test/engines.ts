@@ -59,16 +59,14 @@ export const SERVICE_OPTIONS: ServiceOptions = {
   maxPDNameLength: 30,
   maxPDRoleReplicas: 100,
   modes: {
-    single: { chatOnly: false, rdmaModes: [], minGroupSize: 1, minGPUCount: 0 },
+    single: { chatOnly: false, minGroupSize: 1, minGPUCount: 0 },
     multi: {
       chatOnly: true,
-      rdmaModes: ['device-plugin', 'host'],
       minGroupSize: 2,
       minGPUCount: 1,
     },
     pd: {
       chatOnly: true,
-      rdmaModes: ['device-plugin'],
       minGroupSize: 0,
       minGPUCount: 0,
     },

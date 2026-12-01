@@ -132,23 +132,3 @@ describe('ServiceRoutingFields', () => {
     ).not.toBeInTheDocument()
   })
 })
-
-describe('ServiceRoutingFields in the node network', () => {
-  it('says why llm-d cannot route a PD service there', () => {
-    render(
-      <ServiceRoutingFields
-        mode="pd"
-        routing="llm-d"
-        onRoutingChange={() => {}}
-        images={IMAGES}
-        onImagesChange={() => {}}
-        defaults={SERVICE_OPTIONS.llmd}
-        hostNetworkConflict
-      />
-    )
-
-    expect(
-      screen.getByText('modelServing.services.llmdHostNetwork')
-    ).toBeInTheDocument()
-  })
-})
