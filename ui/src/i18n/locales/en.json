@@ -2538,7 +2538,7 @@
         "modeChanged": "GPU mode switched"
       }
     },
-    "gpuComponents": {
+    "addons": {
       "chartHint": "The chart is read from the local chart directory. Offline clusters also need the images below; the cluster pulls them from <registry>/<image>:<tag> using its image registry setting.",
       "chartMissing": "Not in the local chart directory",
       "install": "Install",
@@ -2596,12 +2596,7 @@
     "lws": {
       "title": "LeaderWorkerSet",
       "description": "Inference services run on LeaderWorkerSet (LWS). Install it into this cluster before creating services.",
-      "chartHint": "The chart is read from the local chart directory. Offline clusters also need the images below; the cluster pulls them from <registry>/<image>:<tag> using its image registry setting.",
-      "chartMissing": "Not in the local chart directory",
       "crdPresent": "This cluster already has the LeaderWorkerSet resource definitions, but not a release installed by this platform. If LWS runs here by other means, there is nothing to install.",
-      "install": "Install",
-      "installing": "Installing...",
-      "uninstall": "Uninstall",
       "installed": "LeaderWorkerSet is installed",
       "messages": {
         "installed": "LeaderWorkerSet installed",

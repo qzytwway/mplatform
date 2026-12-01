@@ -2538,7 +2538,7 @@
         "modeChanged": "GPU 模式已切换"
       }
     },
-    "gpuComponents": {
+    "addons": {
       "chartHint": "所需 Chart 从本地 Chart 目录读取。离线环境还需要准备下列镜像，集群会按自己的镜像仓库地址，从 <地址>/<镜像名>:<tag> 拉取。",
       "chartMissing": "本地 Chart 目录中不存在",
       "install": "安装",
@@ -2596,12 +2596,7 @@
     "lws": {
       "title": "LeaderWorkerSet",
       "description": "推理服务基于 LeaderWorkerSet (LWS) 运行，请先在当前集群安装，再创建服务。",
-      "chartHint": "所需 Chart 从本地 Chart 目录读取。离线环境还需要准备下列镜像，集群会按自己的镜像仓库地址，从 <地址>/<镜像名>:<tag> 拉取。",
-      "chartMissing": "本地 Chart 目录中不存在",
       "crdPresent": "当前集群已有 LeaderWorkerSet 的资源定义，但不是由本平台安装的。如果 LWS 已通过其他方式在集群中运行，则无需安装。",
-      "install": "安装",
-      "installing": "安装中...",
-      "uninstall": "卸载",
       "installed": "LeaderWorkerSet 已安装",
       "messages": {
         "installed": "LeaderWorkerSet 已安装",
