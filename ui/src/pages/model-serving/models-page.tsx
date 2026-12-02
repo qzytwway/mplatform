@@ -16,11 +16,12 @@ import { MODEL_SERVING_PATHS } from '@/lib/model-serving-paths'
 import { translateError } from '@/lib/utils'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Action, ActionTable } from '@/components/action-table'
 import { DeleteConfirmationDialog } from '@/components/delete-confirmation-dialog'
+import { EmptyState } from '@/components/model-serving/empty-state'
 import { FluidCard } from '@/components/model-serving/fluid-card'
+import { Section } from '@/components/model-serving/section'
 import { StorageCard } from '@/components/model-serving/storage-card'
 
 export function ModelsPage() {
@@ -130,37 +131,33 @@ export function ModelsPage() {
         <p className="text-sm text-destructive">{translateError(error, t)}</p>
       )
     if (data.items.length === 0)
-      return (
-        <p className="py-8 text-center text-sm text-muted-foreground">
-          {t('modelServing.models.empty')}
-        </p>
-      )
-    return <ActionTable columns={columns} data={data.items} actions={actions} />
+      return <EmptyState title={t('modelServing.models.empty')} />
+    return (
+      <ActionTable
+        plain
+        columns={columns}
+        data={data.items}
+        actions={actions}
+      />
+    )
   }
 
   return (
-    <div className="flex flex-col gap-4">
-      <h1 className="text-2xl font-bold">{t('modelServing.models.title')}</h1>
-      <StorageCard />
-      <FluidCard />
-      <Card>
-        <CardHeader>
-          <div className="flex items-center justify-between gap-4">
-            <div>
-              <CardTitle>{t('modelServing.models.registry')}</CardTitle>
-              <p className="mt-1 text-sm text-muted-foreground">
-                {t('modelServing.models.description')}
-              </p>
-            </div>
-            <Button asChild>
-              <Link to={MODEL_SERVING_PATHS.modelCreate}>
-                <IconPlus className="mr-2 h-4 w-4" />
-                {t('modelServing.models.create')}
-              </Link>
-            </Button>
-          </div>
-        </CardHeader>
-        <CardContent className="space-y-3">
+    <div className="flex flex-col gap-6">
+      <div className="flex items-center justify-between gap-4">
+        <h1 className="text-2xl font-bold">{t('modelServing.models.title')}</h1>
+        <Button asChild>
+          <Link to={MODEL_SERVING_PATHS.modelCreate}>
+            <IconPlus className="mr-2 h-4 w-4" />
+            {t('modelServing.models.create')}
+          </Link>
+        </Button>
+      </div>
+      <Section
+        title={t('modelServing.models.registry')}
+        hint={t('modelServing.models.description')}
+      >
+        <div className="space-y-3">
           {!storageConfigured &&
             data?.items.some((model) => model.sourceType === 's3') && (
               <p className="rounded-md border bg-muted/40 p-3 text-sm text-muted-foreground">
@@ -168,8 +165,10 @@ export function ModelsPage() {
               </p>
             )}
           {renderModels()}
-        </CardContent>
-      </Card>
+        </div>
+      </Section>
+      <StorageCard />
+      <FluidCard />
 
       <DeleteConfirmationDialog
         open={!!deletingModel}

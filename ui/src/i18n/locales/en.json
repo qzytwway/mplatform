@@ -2690,6 +2690,7 @@
       "trend": "Tokens by caller",
       "trendHint": "Input and output tokens per {{minutes}} min",
       "trendHintSeconds": "Input and output tokens per {{seconds}} s",
+      "byCaller": "By caller and model",
       "empty": "No usage in this time range",
       "caller": "Caller",
       "model": "Model",

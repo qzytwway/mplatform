@@ -8,9 +8,10 @@ import { useRefreshAfter } from '@/lib/api/model-serving-refresh'
 import { MODEL_SERVING_PATHS } from '@/lib/model-serving-paths'
 import { translateError } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { DeleteConfirmationDialog } from '@/components/delete-confirmation-dialog'
+
+import { Section } from './section'
 
 export function StorageCard() {
   const { t } = useTranslation()
@@ -73,37 +74,34 @@ export function StorageCard() {
   }
 
   return (
-    <Card>
-      <CardHeader>
-        <div className="flex items-center justify-between gap-4">
-          <div>
-            <CardTitle>{t('modelServing.storage.title')}</CardTitle>
-            <p className="mt-1 text-sm text-muted-foreground">
-              {t('modelServing.storage.description')}
-            </p>
-          </div>
-          {!isLoading && !error && (
-            <div className="flex shrink-0 gap-2">
-              {storage && (
-                <Button
-                  variant="outline"
-                  onClick={() => setConfirmingDelete(true)}
-                >
-                  {t('common.actions.delete')}
-                </Button>
-              )}
-              <Button variant="outline" asChild>
-                <Link to={MODEL_SERVING_PATHS.storage}>
-                  {storage
-                    ? t('common.actions.edit')
-                    : t('modelServing.storage.configure')}
-                </Link>
+    <Section
+      title={t('modelServing.storage.title')}
+      hint={t('modelServing.storage.description')}
+      actions={
+        !isLoading &&
+        !error && (
+          <>
+            {storage && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setConfirmingDelete(true)}
+              >
+                {t('common.actions.delete')}
               </Button>
-            </div>
-          )}
-        </div>
-      </CardHeader>
-      <CardContent>{renderContent()}</CardContent>
+            )}
+            <Button variant="outline" size="sm" asChild>
+              <Link to={MODEL_SERVING_PATHS.storage}>
+                {storage
+                  ? t('common.actions.edit')
+                  : t('modelServing.storage.configure')}
+              </Link>
+            </Button>
+          </>
+        )
+      }
+    >
+      {renderContent()}
 
       <DeleteConfirmationDialog
         open={confirmingDelete}
@@ -114,6 +112,6 @@ export function StorageCard() {
         isDeleting={isDeleting}
         additionalNote={t('modelServing.storage.messages.deleteNote')}
       />
-    </Card>
+    </Section>
   )
 }

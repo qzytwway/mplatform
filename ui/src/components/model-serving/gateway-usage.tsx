@@ -3,7 +3,8 @@ import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+
+import { Section } from './section'
 
 export function GatewayUsage({ address }: { address: string }) {
   const { t } = useTranslation()
@@ -25,14 +26,11 @@ export function GatewayUsage({ address }: { address: string }) {
   ]
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>{t('modelServing.gateway.usage.title')}</CardTitle>
-        <p className="text-sm text-muted-foreground">
-          {t('modelServing.gateway.usage.description')}
-        </p>
-      </CardHeader>
-      <CardContent className="grid gap-4 lg:grid-cols-2">
+    <Section
+      title={t('modelServing.gateway.usage.title')}
+      hint={t('modelServing.gateway.usage.description')}
+    >
+      <div className="grid gap-4 lg:grid-cols-2">
         {examples.map((example) => (
           <div key={example.title} className="min-w-0 space-y-2">
             <div className="flex items-center justify-between gap-2">
@@ -54,7 +52,7 @@ export function GatewayUsage({ address }: { address: string }) {
             </pre>
           </div>
         ))}
-      </CardContent>
-    </Card>
+      </div>
+    </Section>
   )
 }

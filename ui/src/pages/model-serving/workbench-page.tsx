@@ -29,6 +29,8 @@ import {
 } from '@/components/ui/collapsible'
 import { Skeleton } from '@/components/ui/skeleton'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
+import { EmptyState } from '@/components/model-serving/empty-state'
+import { Section } from '@/components/model-serving/section'
 import {
   formatMs,
   serviceKey,
@@ -37,12 +39,11 @@ import {
   type ServiceHealth,
   type ServiceStatus,
 } from '@/components/model-serving/service-health'
+import { UsageTrend } from '@/components/model-serving/usage-trend'
 import { WorkbenchAttention } from '@/components/model-serving/workbench-attention'
 import { WorkbenchGPUNodes } from '@/components/model-serving/workbench-gpu-nodes'
 import { WorkbenchServicesTable } from '@/components/model-serving/workbench-services-table'
 import { ObservabilityUnavailable } from '@/components/observability/observability-unavailable'
-import { formatValue, TimeSeries } from '@/components/observability/time-series'
-import { TimeSeriesChart } from '@/components/observability/time-series-chart'
 import { TimeWindowControls } from '@/components/observability/time-window-controls'
 import { useTimeWindow } from '@/components/observability/use-time-window'
 
@@ -109,30 +110,6 @@ function StatStrip({ stats }: { stats: Stat[] }) {
           </div>
         )
       })}
-    </section>
-  )
-}
-
-interface SectionProps {
-  title: string
-  hint?: string
-  link?: { to: string; label: string }
-  children: React.ReactNode
-}
-
-function Section({ title, hint, link, children }: SectionProps) {
-  return (
-    <section className="flex min-w-0 flex-col">
-      <header className="flex flex-wrap items-baseline gap-3 border-b py-2">
-        <h2 className="text-sm font-semibold">{title}</h2>
-        {hint && <span className="text-xs text-muted-foreground">{hint}</span>}
-        {link && (
-          <Link to={link.to} className="ml-auto text-xs app-link">
-            {link.label}
-          </Link>
-        )}
-      </header>
-      <div className="min-w-0 flex-1 pt-3">{children}</div>
     </section>
   )
 }
@@ -264,19 +241,6 @@ export function WorkbenchPage() {
   }, [usageItems])
   const topModelTokens = modelRanking[0]?.total ?? 0
 
-  const trendSeries = useMemo<TimeSeries[]>(
-    () =>
-      (usageSeries.data?.series ?? []).map((item, index) => ({
-        key: `s${index}`,
-        label: item.caller,
-        metric: { caller: item.caller },
-        points: item.points.map(
-          ([time, tokens]) => [time * 1000, tokens] as [number, number]
-        ),
-      })),
-    [usageSeries.data]
-  )
-
   const currentRate = useMemo(
     () =>
       new Map(
@@ -312,17 +276,14 @@ export function WorkbenchPage() {
 
   const unavailable = usage.data && !prometheusConfigured
 
-  const renderUsage = (content: React.ReactNode) => {
-    if (usage.isLoading) return <Skeleton className="h-[240px] w-full" />
-    if (usage.error)
-      return (
-        <p className="text-sm text-destructive">
-          {translateError(usage.error, t)}
-        </p>
-      )
-    if (unavailable) return <ObservabilityUnavailable kind="prometheus" />
-    return content
-  }
+  // What stands in for a usage section while usage cannot be read.
+  const usageFallback = usage.isLoading ? (
+    <Skeleton className="h-[240px] w-full" />
+  ) : usage.error ? (
+    <p className="text-sm text-destructive">{translateError(usage.error, t)}</p>
+  ) : unavailable ? (
+    <ObservabilityUnavailable kind="prometheus" />
+  ) : undefined
 
   const renderServices = (statusColumn: boolean) => {
     if (services.isLoading) return <Skeleton className="h-48 w-full" />
@@ -334,12 +295,10 @@ export function WorkbenchPage() {
       )
     if (serviceItems.length === 0)
       return (
-        <p className="text-sm text-muted-foreground">
-          <span className="font-medium text-foreground">
-            {t('modelServing.services.empty')}
-          </span>{' '}
-          {t('modelServing.services.emptyHint')}
-        </p>
+        <EmptyState
+          title={t('modelServing.services.empty')}
+          hint={t('modelServing.services.emptyHint')}
+        />
       )
     return (
       <WorkbenchServicesTable
@@ -359,11 +318,7 @@ export function WorkbenchPage() {
         </p>
       )
     if (callerUsage.length === 0)
-      return (
-        <p className="py-10 text-center text-sm text-muted-foreground">
-          {t('modelServing.callers.empty')}
-        </p>
-      )
+      return <EmptyState title={t('modelServing.callers.empty')} />
     return (
       <ul className="flex flex-col gap-4">
         {callerUsage.map(({ caller, rate, ratio, nearLimit }) => {
@@ -387,7 +342,7 @@ export function WorkbenchPage() {
                     </Badge>
                   )}
                 </span>
-                <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
+                <span className="shrink-0 font-mono text-xs text-muted-foreground tabular-nums">
                   {limit
                     ? `${compact.format(rate)} / ${compact.format(limit)}`
                     : `${compact.format(rate)} · ${t('modelServing.callers.unlimited')}`}
@@ -395,7 +350,7 @@ export function WorkbenchPage() {
               </div>
               <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-muted">
                 <div
-                  className={`h-full rounded-full ${nearLimit ? 'bg-warning' : 'bg-muted-foreground/60'}`}
+                  className={`h-full rounded-full ${nearLimit ? 'bg-warning' : 'bg-chart-1'}`}
                   style={{ width: `${ratio * 100}%` }}
                 />
               </div>
@@ -412,8 +367,9 @@ export function WorkbenchPage() {
     {
       label: t('modelServing.workbench.servicesReady'),
       value: services.data ? `${readyServices} / ${serviceItems.length}` : '-',
-      detail:
-        serviceItems.length === 0
+      detail: !services.data
+        ? ''
+        : serviceItems.length === 0
           ? t('modelServing.services.empty')
           : readyServices === serviceItems.length
             ? t('modelServing.workbench.allReady')
@@ -527,28 +483,11 @@ export function WorkbenchPage() {
 
   const usageSections = (
     <div className="grid grid-cols-1 gap-6 @5xl/main:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)]">
-      <Section
-        title={t('modelServing.usage.trend')}
-        hint={t('modelServing.usage.trendHint', {
-          minutes: timeWindow.step / SECONDS_PER_MINUTE,
-        })}
-      >
-        {renderUsage(
-          usageSeries.isLoading ? (
-            <Skeleton className="h-[240px] w-full" />
-          ) : trendSeries.length === 0 ? (
-            <p className="flex h-[240px] items-center justify-center text-sm text-muted-foreground">
-              {t('modelServing.usage.empty')}
-            </p>
-          ) : (
-            <TimeSeriesChart
-              series={trendSeries}
-              formatValue={formatValue}
-              height={240}
-            />
-          )
-        )}
-      </Section>
+      <UsageTrend
+        usageSeries={usageSeries}
+        step={timeWindow.step}
+        fallback={usageFallback}
+      />
       <Section
         title={t('modelServing.workbench.modelRanking')}
         link={{
@@ -556,8 +495,8 @@ export function WorkbenchPage() {
           label: t('modelServing.workbench.viewUsage'),
         }}
       >
-        {renderUsage(
-          modelRanking.length === 0 ? (
+        {usageFallback ??
+          (modelRanking.length === 0 ? (
             <p className="flex h-[240px] items-center justify-center text-sm text-muted-foreground">
               {t('modelServing.usage.empty')}
             </p>
@@ -569,21 +508,20 @@ export function WorkbenchPage() {
                     <span className="truncate" title={model}>
                       {model}
                     </span>
-                    <span className="shrink-0 tabular-nums">
+                    <span className="shrink-0 font-mono tabular-nums">
                       {compact.format(total)}
                     </span>
                   </div>
                   <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-muted">
                     <div
-                      className="h-full rounded-full bg-chart-4"
+                      className="h-full rounded-full bg-chart-1"
                       style={{ width: `${(total / topModelTokens) * 100}%` }}
                     />
                   </div>
                 </li>
               ))}
             </ul>
-          )
-        )}
+          ))}
       </Section>
       <Section
         title={t('modelServing.workbench.callerLimits')}

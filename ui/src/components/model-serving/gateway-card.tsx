@@ -22,6 +22,8 @@ import { ChartRequirement } from '@/components/chart-requirement'
 import { DeleteConfirmationDialog } from '@/components/delete-confirmation-dialog'
 import { ImageSourceNote } from '@/components/image-source-note'
 
+import { Section } from './section'
+
 export function GatewayCard({ status }: { status: GatewayStatus }) {
   const { t } = useTranslation()
   const refreshAfter = useRefreshAfter()
@@ -103,28 +105,29 @@ export function GatewayCard({ status }: { status: GatewayStatus }) {
   if (status.installed && status.gateway) {
     const address = status.gateway.address
     return (
-      <Card>
-        <CardHeader>
-          <div className="flex items-center justify-between gap-4">
-            <CardTitle>{t('modelServing.gateway.address')}</CardTitle>
-            <div className="flex shrink-0 gap-2">
-              <Button
-                variant="outline"
-                onClick={() => void handleSync()}
-                disabled={isSyncing}
-              >
-                {t('modelServing.gateway.sync')}
-              </Button>
-              <Button
-                variant="outline"
-                onClick={() => setConfirmingUninstall(true)}
-              >
-                {t('modelServing.gateway.uninstall')}
-              </Button>
-            </div>
-          </div>
-        </CardHeader>
-        <CardContent className="space-y-2">
+      <Section
+        title={t('modelServing.gateway.address')}
+        actions={
+          <>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => void handleSync()}
+              disabled={isSyncing}
+            >
+              {t('modelServing.gateway.sync')}
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setConfirmingUninstall(true)}
+            >
+              {t('modelServing.gateway.uninstall')}
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-2">
           {status.upgradeRequired && (
             <>
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border bg-muted/40 p-3">
@@ -180,8 +183,8 @@ export function GatewayCard({ status }: { status: GatewayStatus }) {
             isDeleting={isUninstalling}
             additionalNote={t('modelServing.gateway.messages.uninstallNote')}
           />
-        </CardContent>
-      </Card>
+        </div>
+      </Section>
     )
   }
 

@@ -109,6 +109,13 @@ export function serviceStatus(
   return Object.values(healthIssues(health)).some(Boolean) ? 'attention' : 'ok'
 }
 
+// The worst status first.
+export const SERVICE_STATUS_ORDER: Record<ServiceStatus, number> = {
+  notReady: 0,
+  attention: 1,
+  ok: 2,
+}
+
 export function formatMs(ms: number) {
   return `${Math.round(ms).toLocaleString()} ms`
 }
