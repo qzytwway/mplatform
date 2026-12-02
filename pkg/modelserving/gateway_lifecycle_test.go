@@ -177,6 +177,9 @@ func TestInstallGatewayThatCannotBeSavedNorRemoved(t *testing.T) {
 	require.ErrorContains(t, err, "cluster is unreachable")
 	assert.Equal(t, http.StatusInternalServerError, gatewayStatus(err))
 	assert.Zero(t, savedGateways(t))
+	// The release is still there, as the error says.
+	cfg.KubeClient = &kubefake.PrintingKubeClient{Out: io.Discard}
+	assert.NotNil(t, helmRelease(t, gatewayNamespace, gatewayReleaseName))
 }
 
 func TestUninstallGateway(t *testing.T) {
@@ -324,6 +327,7 @@ func TestGatewayThatCannotBeRead(t *testing.T) {
 		assert.Equal(t, http.StatusInternalServerError, gatewayStatus(err), name)
 	}
 	assert.Nil(t, helmRelease(t, gatewayNamespace, gatewayReleaseName))
+	assert.Empty(t, releaseHistory(t), "nothing was released, not even to be taken back out")
 	assert.False(t, keyAuthApplied(t, cs))
 }
 
