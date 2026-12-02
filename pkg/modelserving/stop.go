@@ -19,9 +19,9 @@ func isStopped(workload *unstructured.Unstructured) bool {
 	return ok
 }
 
-// restoreReplicas reads the replicas a stopped service starts with, nil for
+// recordedReplicas reads the replicas a stopped service starts with, nil for
 // a running one.
-func restoreReplicas(workload *unstructured.Unstructured) (map[string]int32, error) {
+func recordedReplicas(workload *unstructured.Unstructured) (map[string]int32, error) {
 	value, ok := workload.GetAnnotations()[stoppedAnnotation]
 	if !ok {
 		return nil, nil
@@ -36,11 +36,10 @@ func restoreReplicas(workload *unstructured.Unstructured) (map[string]int32, err
 // stopWorkload returns a copy of workload with every engine Role at zero
 // replicas and their current counts recorded.
 func stopWorkload(workload *unstructured.Unstructured) (*unstructured.Unstructured, error) {
-	current := map[string]int32{}
+	current := currentReplicas(workload)
 	zero := map[string]int32{}
-	for _, role := range engineRoles(workload) {
-		current[role.name] = role.replicas()
-		zero[role.name] = 0
+	for name := range current {
+		zero[name] = 0
 	}
 	record, err := json.Marshal(current)
 	if err != nil {
@@ -63,7 +62,7 @@ func stopWorkload(workload *unstructured.Unstructured) (*unstructured.Unstructur
 // startWorkload returns a copy of a stopped workload with its recorded
 // replicas back and the record removed.
 func startWorkload(workload *unstructured.Unstructured) (*unstructured.Unstructured, error) {
-	replicas, err := restoreReplicas(workload)
+	replicas, err := recordedReplicas(workload)
 	if err != nil {
 		return nil, err
 	}

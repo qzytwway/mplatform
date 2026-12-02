@@ -45,8 +45,7 @@ type inferenceService struct {
 	GroupSize  int64         `json:"groupSize"`
 	Roles      []serviceRole `json:"roles"`
 	Ready      bool          `json:"ready"`
-	// Stopped is set when an administrator stopped the service on purpose;
-	// a stopped service is not ready.
+	// Stopped on purpose by an administrator; a stopped service is not ready.
 	Stopped   bool      `json:"stopped"`
 	Published bool      `json:"published"`
 	Endpoint  string    `json:"endpoint"`
@@ -113,7 +112,7 @@ func describeService(ctx context.Context, cs *cluster.ClientSet, workload *unstr
 		service.Roles = []serviceRole{{Name: roleDefault, Replicas: roles[0].replicas(), ReadyReplicas: int32(ready)}}
 	}
 	// A record that cannot be read shows no counts here; Start reports it.
-	restore, _ := restoreReplicas(workload)
+	restore, _ := recordedReplicas(workload)
 	service.Stopped = isStopped(workload)
 	for i := range service.Roles {
 		service.Roles[i].RestoreReplicas = restore[service.Roles[i].Name]

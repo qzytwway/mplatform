@@ -78,7 +78,6 @@ export interface InferenceService {
   groupSize: number
   roles: InferenceServiceRole[]
   ready: boolean
-  // Stopped on purpose by an administrator; a stopped service is not ready.
   stopped: boolean
   published: boolean
   endpoint: string

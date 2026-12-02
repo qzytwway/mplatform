@@ -70,7 +70,6 @@ export function attentionItems(
     const { name, namespace } = service
     const key = serviceKey(namespace, name)
     const to = MODEL_SERVING_PATHS.service(namespace, name)
-    // A stopped service is down on purpose.
     if (!service.ready && !service.stopped)
       items.push({
         key: `${key}/ready`,

@@ -168,7 +168,6 @@ export function WorkbenchPage() {
 
   const serviceItems = services.data?.items ?? []
   const readyServices = serviceItems.filter((service) => service.ready).length
-  // Stopped services are down on purpose, so they are not counted as not ready.
   const runningServices = serviceItems.filter((service) => !service.stopped)
   const statusCounts = serviceItems.reduce<Record<ServiceStatus, number>>(
     (counts, service) => {

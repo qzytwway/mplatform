@@ -31,12 +31,18 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from '@/components/ui/tooltip'
 import { DeleteConfirmationDialog } from '@/components/delete-confirmation-dialog'
 import { ErrorMessage } from '@/components/error-message'
 import { ConfirmDialog } from '@/components/model-serving/confirm-dialog'
 import { DetailItem } from '@/components/model-serving/detail-item'
 import { formatGPUSpec } from '@/components/model-serving/gpu-spec'
 import { ServiceDeploymentCard } from '@/components/model-serving/service-deployment-card'
+import { serviceStatus } from '@/components/model-serving/service-health'
 import { engineLabel } from '@/components/model-serving/service-modes'
 import { ServicePodsTable } from '@/components/model-serving/service-pods-table'
 import { ServicePublishCard } from '@/components/model-serving/service-publish-card'
@@ -128,6 +134,20 @@ export function ServiceDetailPage() {
       </div>
     )
 
+  // Health is not read here, so a running service shows as ready.
+  const status = serviceStatus(service, undefined)
+  const scaleButton = (
+    <Button
+      variant="outline"
+      onClick={() =>
+        navigate(MODEL_SERVING_PATHS.serviceScale(namespace, name))
+      }
+      disabled={service.stopped}
+    >
+      {t('common.actions.scale')}
+    </Button>
+  )
+
   return (
     <div className="flex flex-col gap-4">
       {backLink}
@@ -135,12 +155,12 @@ export function ServiceDetailPage() {
         <div className="min-w-0">
           <div className="flex min-w-0 items-center gap-2">
             <h1 className="truncate text-2xl font-bold">{service.name}</h1>
-            {service.stopped ? (
+            {status === 'stopped' ? (
               <ServiceStatusBadge status="stopped" />
-            ) : service.ready ? (
-              <Badge variant="outline">{t('common.fields.ready')}</Badge>
-            ) : (
+            ) : status === 'notReady' ? (
               <Badge variant="secondary">{t('common.messages.notReady')}</Badge>
+            ) : (
+              <Badge variant="outline">{t('common.fields.ready')}</Badge>
             )}
           </div>
           <p className="text-sm text-muted-foreground">{service.namespace}</p>
@@ -266,23 +286,18 @@ export function ServiceDetailPage() {
                   {t('modelServing.services.stop')}
                 </Button>
               )}
-              <span
-                title={
-                  service.stopped
-                    ? t('modelServing.services.scaleStopped')
-                    : undefined
-                }
-              >
-                <Button
-                  variant="outline"
-                  onClick={() =>
-                    navigate(MODEL_SERVING_PATHS.serviceScale(namespace, name))
-                  }
-                  disabled={service.stopped}
-                >
-                  {t('common.actions.scale')}
-                </Button>
-              </span>
+              {service.stopped ? (
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <span tabIndex={0}>{scaleButton}</span>
+                  </TooltipTrigger>
+                  <TooltipContent>
+                    {t('modelServing.services.scaleStopped')}
+                  </TooltipContent>
+                </Tooltip>
+              ) : (
+                scaleButton
+              )}
             </div>
           </div>
         </CardHeader>

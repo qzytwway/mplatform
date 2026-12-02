@@ -168,14 +168,14 @@ describe('ServiceDetailPage', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 
-  it('disables Scale on a stopped service and says to start it first', () => {
+  it('disables Scale on a stopped service and says to start it first', async () => {
     mocks.service = service({ ready: false, stopped: true })
     renderPage()
 
     const scale = screen.getByRole('button', { name: 'common.actions.scale' })
     expect(scale).toBeDisabled()
-    expect(scale.parentElement).toHaveAttribute(
-      'title',
+    fireEvent.focus(scale.parentElement!)
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(
       'modelServing.services.scaleStopped'
     )
   })
