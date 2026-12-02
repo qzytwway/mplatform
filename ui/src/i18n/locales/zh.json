@@ -2690,6 +2690,7 @@
       "trend": "各调用方 Token 用量",
       "trendHint": "每 {{minutes}} 分钟的输入与输出 Token 总数",
       "trendHintSeconds": "每 {{seconds}} 秒的输入与输出 Token 总数",
+      "byCaller": "按调用方和模型",
       "empty": "该时间范围内没有用量",
       "caller": "调用方",
       "model": "模型",

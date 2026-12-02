@@ -21,10 +21,22 @@ import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Action, ActionTable } from '@/components/action-table'
 import { DeleteConfirmationDialog } from '@/components/delete-confirmation-dialog'
+import { EmptyState } from '@/components/model-serving/empty-state'
 import { formatGPUSpec } from '@/components/model-serving/gpu-spec'
 import { LLMDCard } from '@/components/model-serving/llmd-card'
 import { LWSCard } from '@/components/model-serving/lws-card'
+import {
+  SERVICE_STATUS_ORDER,
+  serviceKey,
+  serviceStatus,
+  useServiceHealth,
+  type ServiceStatus,
+} from '@/components/model-serving/service-health'
 import { engineLabel } from '@/components/model-serving/service-modes'
+import { ServiceStatusBadge } from '@/components/model-serving/service-status-badge'
+import { useTimeWindow } from '@/components/observability/use-time-window'
+
+type ServiceRow = InferenceService & { status: ServiceStatus }
 
 export function ServicesPage() {
   const { t } = useTranslation()
@@ -34,13 +46,39 @@ export function ServicesPage() {
   const { data, isLoading, error } = useInferenceServices()
   const { data: status } = useModelServingStatus()
   const { data: options } = useServiceOptions()
+  // Without metrics a service is only ready or not ready.
+  const { data: health } = useServiceHealth(useTimeWindow().end)
+  // The services that need attention first, as on the Workbench.
+  const rows = useMemo(
+    () =>
+      (data?.items ?? [])
+        .map((service) => ({
+          ...service,
+          status: serviceStatus(
+            service.ready,
+            health?.get(serviceKey(service.namespace, service.name))
+          ),
+        }))
+        .sort(
+          (a, b) =>
+            SERVICE_STATUS_ORDER[a.status] - SERVICE_STATUS_ORDER[b.status]
+        ),
+    [data, health]
+  )
   const lwsMissing = status?.lws === false
   const [deletingService, setDeletingService] =
     useState<InferenceService | null>(null)
   const [isDeleting, setIsDeleting] = useState(false)
 
-  const columns = useMemo<ColumnDef<InferenceService>[]>(
+  const columns = useMemo<ColumnDef<ServiceRow>[]>(
     () => [
+      {
+        id: 'status',
+        header: t('common.fields.status'),
+        cell: ({ row: { original: service } }) => (
+          <ServiceStatusBadge status={service.status} />
+        ),
+      },
       {
         id: 'name',
         header: t('common.fields.name'),
@@ -121,7 +159,9 @@ export function ServicesPage() {
         id: 'gpuCount',
         header: t('modelServing.services.gpuCount'),
         cell: ({ row: { original: service } }) => (
-          <span className="tabular-nums">{formatGPUSpec(service, t)}</span>
+          <span className="font-mono tabular-nums">
+            {formatGPUSpec(service, t)}
+          </span>
         ),
       },
       {
@@ -159,7 +199,7 @@ export function ServicesPage() {
     [t, options]
   )
 
-  const actions = useMemo<Action<InferenceService>[]>(
+  const actions = useMemo<Action<ServiceRow>[]>(
     () => [
       {
         label: (
@@ -201,20 +241,16 @@ export function ServicesPage() {
       )
     if (data.items.length === 0)
       return (
-        <div className="rounded-xl border border-dashed px-6 py-14 text-center">
-          <h2 className="text-base font-semibold">
-            {t('modelServing.services.empty')}
-          </h2>
-          <p className="mt-1 text-sm text-muted-foreground">
-            {t('modelServing.services.emptyHint')}
-          </p>
-        </div>
+        <EmptyState
+          title={t('modelServing.services.empty')}
+          hint={t('modelServing.services.emptyHint')}
+        />
       )
-    return <ActionTable columns={columns} data={data.items} actions={actions} />
+    return <ActionTable plain columns={columns} data={rows} actions={actions} />
   }
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-6">
       <div className="flex items-center justify-between gap-4">
         <h1 className="text-2xl font-bold">
           {t('modelServing.services.title')}

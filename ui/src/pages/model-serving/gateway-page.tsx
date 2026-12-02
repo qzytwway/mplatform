@@ -29,7 +29,7 @@ export function GatewayPage() {
   }
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-6">
       <h1 className="text-2xl font-bold">{t('modelServing.gateway.title')}</h1>
       {renderContent()}
     </div>

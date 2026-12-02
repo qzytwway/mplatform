@@ -24,7 +24,9 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { ConfirmDialog } from '@/components/model-serving/confirm-dialog'
+import { EmptyState } from '@/components/model-serving/empty-state'
 import { GPUComponentCards } from '@/components/model-serving/gpu-component-cards'
+import { Section } from '@/components/model-serving/section'
 
 export function GPUsPage() {
   const { t } = useTranslation()
@@ -74,92 +76,103 @@ export function GPUsPage() {
       )
     if (data.items.length === 0)
       return (
-        <div className="rounded-xl border border-dashed px-6 py-14 text-center">
-          <h2 className="text-base font-semibold">
-            {t('modelServing.gpus.empty')}
-          </h2>
-          <p className="mt-1 text-sm text-muted-foreground">
-            {t('modelServing.gpus.emptyHint')}
-          </p>
-        </div>
+        <EmptyState
+          title={t('modelServing.gpus.empty')}
+          hint={t('modelServing.gpus.emptyHint')}
+        />
       )
+    // The nodes that are not ready first, as on the Workbench.
+    const nodes = [...data.items].sort(
+      (a, b) => Number(a.ready) - Number(b.ready)
+    )
     return (
-      <div className="space-y-2">
-        <p className="text-sm text-muted-foreground">
-          {t('modelServing.gpus.countHint')}
-        </p>
-        <div className="rounded-md border">
-          <Table>
-            <TableHeader className="bg-muted">
-              <TableRow>
-                <TableHead>{t('common.fields.node')}</TableHead>
-                <TableHead>{t('modelServing.gpus.product')}</TableHead>
-                <TableHead>{t('modelServing.gpus.mode')}</TableHead>
-                <TableHead>{t('common.fields.capacity')}</TableHead>
-                <TableHead>{t('common.fields.allocatable')}</TableHead>
-                <TableHead>{t('modelServing.gpus.allocated')}</TableHead>
-                <TableHead>{t('common.fields.status')}</TableHead>
-                <TableHead />
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {data.items.map((node) => {
-                const blocker = switchBlocker(node)
-                return (
-                  <TableRow key={node.name}>
-                    <TableCell className="font-medium">{node.name}</TableCell>
-                    <TableCell>{node.product || '-'}</TableCell>
-                    <TableCell>
-                      <Badge variant="outline">
-                        {t(`modelServing.gpus.modes.${node.mode}`)}
-                      </Badge>
-                    </TableCell>
-                    <TableCell className="tabular-nums">
-                      {node.capacity}
-                    </TableCell>
-                    <TableCell className="tabular-nums">
-                      {node.allocatable}
-                    </TableCell>
-                    <TableCell className="tabular-nums">
-                      {node.allocated}
-                    </TableCell>
-                    <TableCell>
-                      {node.ready ? (
-                        <Badge variant="outline">
-                          {t('common.fields.ready')}
-                        </Badge>
-                      ) : (
-                        <Badge variant="destructive">
-                          {t('common.messages.notReady')}
-                        </Badge>
-                      )}
-                    </TableCell>
-                    <TableCell className="text-right">
-                      {/* Disabled buttons get no pointer events, so the
-                          wrapper shows why switching is unavailable. */}
-                      <span title={blocker} className="inline-block">
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          disabled={!!blocker}
-                          onClick={() => setSwitching(node)}
-                        >
-                          {t(`modelServing.gpus.switchTo.${targetMode(node)}`)}
-                        </Button>
+      <Section
+        title={t('modelServing.workbench.gpuNodes')}
+        hint={t('modelServing.gpus.countHint')}
+      >
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>{t('common.fields.node')}</TableHead>
+              <TableHead>{t('modelServing.gpus.product')}</TableHead>
+              <TableHead>{t('modelServing.gpus.mode')}</TableHead>
+              <TableHead className="w-64">
+                {t('modelServing.gpus.allocated')}
+              </TableHead>
+              <TableHead className="text-right">
+                {t('common.fields.allocatable')}
+              </TableHead>
+              <TableHead>{t('common.fields.status')}</TableHead>
+              <TableHead />
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {nodes.map((node) => {
+              const blocker = switchBlocker(node)
+              return (
+                <TableRow key={node.name}>
+                  <TableCell className="font-medium">{node.name}</TableCell>
+                  <TableCell>{node.product || '-'}</TableCell>
+                  <TableCell>
+                    <Badge variant="outline">
+                      {t(`modelServing.gpus.modes.${node.mode}`)}
+                    </Badge>
+                  </TableCell>
+                  <TableCell>
+                    <div className="flex items-center gap-3">
+                      <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted">
+                        <div
+                          className="h-full rounded-full bg-chart-1"
+                          style={{
+                            width: `${node.capacity ? (node.allocated / node.capacity) * 100 : 0}%`,
+                          }}
+                        />
+                      </div>
+                      <span className="shrink-0 font-mono tabular-nums">
+                        {node.allocated} / {node.capacity}
                       </span>
-                    </TableCell>
-                  </TableRow>
-                )
-              })}
-            </TableBody>
-          </Table>
-        </div>
-      </div>
+                    </div>
+                  </TableCell>
+                  <TableCell className="text-right font-mono tabular-nums">
+                    {node.allocatable}
+                  </TableCell>
+                  <TableCell>
+                    <span
+                      className={`flex items-center gap-2 ${node.ready ? '' : 'text-destructive'}`}
+                    >
+                      <span
+                        className={`size-1.5 rounded-full ${node.ready ? 'bg-success' : 'bg-destructive'}`}
+                      />
+                      {node.ready
+                        ? t('common.fields.ready')
+                        : t('common.messages.notReady')}
+                    </span>
+                  </TableCell>
+                  <TableCell className="text-right">
+                    {/* Disabled buttons get no pointer events, so the
+                          wrapper shows why switching is unavailable. */}
+                    <span title={blocker} className="inline-block">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={!!blocker}
+                        onClick={() => setSwitching(node)}
+                      >
+                        {t(`modelServing.gpus.switchTo.${targetMode(node)}`)}
+                      </Button>
+                    </span>
+                  </TableCell>
+                </TableRow>
+              )
+            })}
+          </TableBody>
+        </Table>
+      </Section>
     )
   }
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-6">
       <h1 className="text-2xl font-bold">{t('modelServing.gpus.title')}</h1>
       <GPUComponentCards />
       {renderContent()}

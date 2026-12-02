@@ -27,6 +27,9 @@ interface ActionTableProps<T> {
   data: T[]
   columns: ColumnDef<T>[]
   actions: Action<T>[]
+  // No border around the table and no fill behind its header, for a table
+  // that sits in a ruled section.
+  plain?: boolean
 }
 
 export interface Action<T> {
@@ -40,6 +43,7 @@ export function ActionTable<T>({
   data,
   columns,
   actions,
+  plain = false,
 }: ActionTableProps<T>) {
   const { t } = useTranslation()
   const tableColumns = useMemo(() => {
@@ -90,9 +94,11 @@ export function ActionTable<T>({
   })
 
   return (
-    <div className="rounded-md border">
+    <div className={plain ? undefined : 'rounded-md border'}>
       <Table>
-        <TableHeader className="bg-muted sticky top-0 z-10">
+        <TableHeader
+          className={plain ? undefined : 'sticky top-0 z-10 bg-muted'}
+        >
           {table.getHeaderGroups().map((headerGroup) => (
             <TableRow key={headerGroup.id}>
               {headerGroup.headers.map((header) => (

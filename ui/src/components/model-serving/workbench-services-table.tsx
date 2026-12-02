@@ -23,12 +23,14 @@ import {
   formatMs,
   formatPercent,
   healthIssues,
+  SERVICE_STATUS_ORDER,
   serviceKey,
   serviceStatus,
   type ServiceHealth,
   type ServiceStatus,
 } from './service-health'
 import { engineLabel } from './service-modes'
+import { ServiceStatusBadge } from './service-status-badge'
 
 interface WorkbenchServicesTableProps {
   services: InferenceService[]
@@ -40,27 +42,10 @@ interface WorkbenchServicesTableProps {
 
 const WARN_CLASS = 'font-medium text-warning'
 
-const STATUS_ORDER: Record<ServiceStatus, number> = {
-  notReady: 0,
-  attention: 1,
-  ok: 2,
-}
-
-const STATUS_STYLES: Record<
-  ServiceStatus,
-  { badge: string; dot: string; row: string }
-> = {
-  notReady: {
-    badge: 'border-destructive/40 text-destructive',
-    dot: 'bg-destructive',
-    row: 'bg-destructive/5',
-  },
-  attention: {
-    badge: 'border-warning/40 text-warning',
-    dot: 'bg-warning',
-    row: 'bg-warning/5',
-  },
-  ok: { badge: 'text-muted-foreground', dot: 'bg-success', row: '' },
+const ROW_TINTS: Record<ServiceStatus, string> = {
+  notReady: 'bg-destructive/5',
+  attention: 'bg-warning/5',
+  ok: '',
 }
 
 // Lists services with their current inference metrics, the ones that need
@@ -83,7 +68,9 @@ export function WorkbenchServicesTable({
         status: serviceStatus(service.ready, metrics),
       }
     })
-    .sort((a, b) => STATUS_ORDER[a.status] - STATUS_ORDER[b.status])
+    .sort(
+      (a, b) => SERVICE_STATUS_ORDER[a.status] - SERVICE_STATUS_ORDER[b.status]
+    )
 
   return (
     <Table>
@@ -114,19 +101,11 @@ export function WorkbenchServicesTable({
         {rows.map(({ service, metrics, issues, status }) => (
           <TableRow
             key={serviceKey(service.namespace, service.name)}
-            className={statusColumn ? STATUS_STYLES[status].row : undefined}
+            className={statusColumn ? ROW_TINTS[status] : undefined}
           >
             {statusColumn && (
               <TableCell>
-                <Badge
-                  variant="outline"
-                  className={STATUS_STYLES[status].badge}
-                >
-                  <span
-                    className={`size-1.5 rounded-full ${STATUS_STYLES[status].dot}`}
-                  />
-                  {t(`modelServing.workbench.status.${status}`)}
-                </Badge>
+                <ServiceStatusBadge status={status} />
               </TableCell>
             )}
             <TableCell>

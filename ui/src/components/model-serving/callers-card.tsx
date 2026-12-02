@@ -25,7 +25,6 @@ import { MODEL_SERVING_PATHS } from '@/lib/model-serving-paths'
 import { translateError } from '@/lib/utils'
 import { useCluster } from '@/hooks/use-cluster'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Action, ActionTable } from '@/components/action-table'
 import { DeleteConfirmationDialog } from '@/components/delete-confirmation-dialog'
@@ -33,6 +32,8 @@ import { DeleteConfirmationDialog } from '@/components/delete-confirmation-dialo
 import { callerColumns } from './caller-columns'
 import { CallerKeyDialog } from './caller-key-dialog'
 import { ConfirmDialog } from './confirm-dialog'
+import { EmptyState } from './empty-state'
+import { Section } from './section'
 
 export function CallersCard({
   gatewayInstalled,
@@ -224,40 +225,38 @@ export function CallersCard({
         <p className="text-sm text-destructive">{translateError(error, t)}</p>
       )
     if (data.items.length === 0)
-      return (
-        <p className="py-8 text-center text-sm text-muted-foreground">
-          {t('modelServing.callers.empty')}
-        </p>
-      )
-    return <ActionTable columns={columns} data={data.items} actions={actions} />
+      return <EmptyState title={t('modelServing.callers.empty')} />
+    return (
+      <ActionTable
+        plain
+        columns={columns}
+        data={data.items}
+        actions={actions}
+      />
+    )
   }
 
   return (
-    <Card>
-      <CardHeader>
-        <div className="flex items-center justify-between gap-4">
-          <div>
-            <CardTitle>{t('modelServing.callers.title')}</CardTitle>
-            <p className="mt-1 text-sm text-muted-foreground">
-              {t('modelServing.callers.description')}
-            </p>
-          </div>
-          <Button asChild>
-            <Link to={MODEL_SERVING_PATHS.callerCreate}>
-              <IconPlus className="mr-2 h-4 w-4" />
-              {t('modelServing.callers.create')}
-            </Link>
-          </Button>
-        </div>
-      </CardHeader>
-      <CardContent className="space-y-3">
+    <Section
+      title={t('modelServing.callers.title')}
+      hint={t('modelServing.callers.description')}
+      actions={
+        <Button size="sm" asChild>
+          <Link to={MODEL_SERVING_PATHS.callerCreate}>
+            <IconPlus className="h-4 w-4" />
+            {t('modelServing.callers.create')}
+          </Link>
+        </Button>
+      }
+    >
+      <div className="space-y-3">
         {!gatewayInstalled && (
           <p className="rounded-md border bg-muted/40 p-3 text-sm text-muted-foreground">
             {t('modelServing.callers.notInstalledHint')}
           </p>
         )}
         {renderCallers()}
-      </CardContent>
+      </div>
 
       <CallerKeyDialog
         issuedKey={issuedKey}
@@ -282,6 +281,6 @@ export function CallersCard({
         resourceType={t('modelServing.callers.resourceType')}
         isDeleting={pendingID !== null}
       />
-    </Card>
+    </Section>
   )
 }

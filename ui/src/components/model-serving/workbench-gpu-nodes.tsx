@@ -4,6 +4,8 @@ import type { GPUNode } from '@/lib/api/model-serving'
 import { translateError } from '@/lib/utils'
 import { Skeleton } from '@/components/ui/skeleton'
 
+import { EmptyState } from './empty-state'
+
 interface WorkbenchGPUNodesProps {
   nodes: GPUNode[]
   loading: boolean
@@ -25,11 +27,7 @@ export function WorkbenchGPUNodes({
       <p className="text-sm text-destructive">{translateError(error, t)}</p>
     )
   if (nodes.length === 0)
-    return (
-      <p className="py-6 text-center text-sm text-muted-foreground">
-        {t('modelServing.workbench.noGPUs')}
-      </p>
-    )
+    return <EmptyState title={t('modelServing.workbench.noGPUs')} />
 
   const sorted = [...nodes].sort((a, b) => Number(a.ready) - Number(b.ready))
 
