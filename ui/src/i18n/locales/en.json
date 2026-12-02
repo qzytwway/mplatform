@@ -2420,6 +2420,7 @@
       "stopDescription": "All its replicas are taken down and their GPUs freed. The service and its configuration are kept, and Start brings the replicas back.",
       "stopPublishedWarning": "It is published: callers will get errors for model {{model}} until it is started.",
       "restores": "starts with {{count}}",
+      "scaleStopped": "Start the service first to scale it.",
       "messages": {
         "stopped": "Inference service stopped",
         "started": "Inference service started",

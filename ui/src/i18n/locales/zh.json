@@ -2420,6 +2420,7 @@
       "stopDescription": "将停止它的所有副本并释放 GPU。服务及其配置会保留，启动后恢复原有副本数。",
       "stopPublishedWarning": "它已发布：启动之前，调用方请求模型 {{model}} 都会出错。",
       "restores": "启动后 {{count}}",
+      "scaleStopped": "请先启动服务，再扩缩容。",
       "messages": {
         "stopped": "推理服务已停止",
         "started": "推理服务已启动",

@@ -266,14 +266,23 @@ export function ServiceDetailPage() {
                   {t('modelServing.services.stop')}
                 </Button>
               )}
-              <Button
-                variant="outline"
-                onClick={() =>
-                  navigate(MODEL_SERVING_PATHS.serviceScale(namespace, name))
+              <span
+                title={
+                  service.stopped
+                    ? t('modelServing.services.scaleStopped')
+                    : undefined
                 }
               >
-                {t('common.actions.scale')}
-              </Button>
+                <Button
+                  variant="outline"
+                  onClick={() =>
+                    navigate(MODEL_SERVING_PATHS.serviceScale(namespace, name))
+                  }
+                  disabled={service.stopped}
+                >
+                  {t('common.actions.scale')}
+                </Button>
+              </span>
             </div>
           </div>
         </CardHeader>

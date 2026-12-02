@@ -167,4 +167,25 @@ describe('ServiceDetailPage', () => {
     )
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
+
+  it('disables Scale on a stopped service and says to start it first', () => {
+    mocks.service = service({ ready: false, stopped: true })
+    renderPage()
+
+    const scale = screen.getByRole('button', { name: 'common.actions.scale' })
+    expect(scale).toBeDisabled()
+    expect(scale.parentElement).toHaveAttribute(
+      'title',
+      'modelServing.services.scaleStopped'
+    )
+  })
+
+  it('leaves Scale enabled on a running service', () => {
+    mocks.service = service({})
+    renderPage()
+
+    expect(
+      screen.getByRole('button', { name: 'common.actions.scale' })
+    ).toBeEnabled()
+  })
 })
