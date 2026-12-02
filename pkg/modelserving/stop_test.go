@@ -178,3 +178,76 @@ func TestStopAndStartService(t *testing.T) {
 		}
 	})
 }
+
+func TestEditAndScaleStoppedService(t *testing.T) {
+	setupHistoryDB(t)
+	require.NoError(t, model.DB.AutoMigrate(&model.ServedModel{}))
+	served := chatModel()
+	require.NoError(t, model.DB.Create(served).Error)
+	const route = "/clusters/:cluster/services/:namespace/:name"
+	const path = "/clusters/test/services/default/qwen-pd"
+	// A PD service of 1 prefill and 3 decode replicas, stopped.
+	stoppedPD := func(t *testing.T) *cluster.ClientSet {
+		t.Helper()
+		body := vllmPDBody()
+		body.ModelID = served.ID
+		body.PD.Prefill.Replicas, body.PD.Decode.Replicas = 1, 3
+		req := parseTestRequest(t, body)
+		cs := llmdCluster(t, &req)
+		code, _ := stopService(t, cs, "qwen-pd")
+		require.Equal(t, http.StatusOK, code)
+		return cs
+	}
+	editRequest := func(t *testing.T, cs *cluster.ClientSet) serviceRequest {
+		t.Helper()
+		recorder := serveHandler(t, cs, http.MethodGet, route+"/request", path+"/request", "",
+			func(h *Handler, c *gin.Context) { h.GetServiceRequest(c) })
+		require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
+		var req serviceRequest
+		require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &req))
+		return req
+	}
+
+	t.Run("scaling a stopped service is refused", func(t *testing.T) {
+		cs := stoppedPD(t)
+
+		recorder := serveHandler(t, cs, http.MethodPut, route+"/scale", path+"/scale", `{"prefillReplicas":2,"decodeReplicas":2}`,
+			func(h *Handler, c *gin.Context) { h.ScaleService(c) })
+
+		assert.Equal(t, http.StatusConflict, recorder.Code, recorder.Body.String())
+		existing, err := findService(context.Background(), cs, "default", "qwen-pd")
+		require.NoError(t, err)
+		assert.True(t, isStopped(existing.workload))
+	})
+	t.Run("the edit request of a stopped service carries the counts Start restores", func(t *testing.T) {
+		cs := stoppedPD(t)
+
+		req := editRequest(t, cs)
+
+		assert.Equal(t, int32(1), req.PD.Prefill.Replicas)
+		assert.Equal(t, int32(3), req.PD.Decode.Replicas)
+	})
+	t.Run("an edited stopped service stays stopped and starts with the edit", func(t *testing.T) {
+		cs := stoppedPD(t)
+		edited := editRequest(t, cs)
+		edited.Image = "vllm/vllm-openai:v0.34.0"
+		raw, err := json.Marshal(edited)
+		require.NoError(t, err)
+
+		recorder := serveHandler(t, cs, http.MethodPut, route, path, string(raw),
+			func(h *Handler, c *gin.Context) { h.UpdateService(c) })
+
+		require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
+		var service inferenceService
+		require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &service))
+		assert.True(t, service.Stopped)
+		assert.Equal(t, map[string][2]int32{rolePrefill: {0, 1}, roleDecode: {0, 3}}, engineReplicas(service))
+
+		code, service := startService(t, cs, "qwen-pd")
+
+		require.Equal(t, http.StatusOK, code)
+		assert.False(t, service.Stopped)
+		assert.Equal(t, "vllm/vllm-openai:v0.34.0", service.Image)
+		assert.Equal(t, map[string][2]int32{rolePrefill: {1, 0}, roleDecode: {3, 0}}, engineReplicas(service))
+	})
+}
