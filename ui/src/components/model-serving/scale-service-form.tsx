@@ -69,7 +69,7 @@ export function ScaleServiceForm({
     } finally {
       setIsScaling(false)
       // A scale that failed halfway has changed the service too.
-      void refreshAfter('service')
+      void refreshAfter('inferenceService')
     }
   }
 

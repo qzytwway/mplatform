@@ -12,8 +12,8 @@ import {
 // The keys are written out, not taken from the module's names, so a renamed
 // key fails here.
 const stale: Record<ModelServingChange, string[]> = {
-  service: ['model-serving-services'],
-  servicePublication: ['model-serving-services', 'model-gateway'],
+  inferenceService: ['model-serving-services'],
+  publication: ['model-serving-services', 'model-gateway'],
   caller: ['model-callers'],
   gateway: ['model-gateway'],
   gatewayUpgrade: ['model-gateway', 'model-callers'],
@@ -45,6 +45,7 @@ const cached = [
   ['model-callers', 'dev', 'quotas'],
 ]
 
+// refreshed lists what a change made stale, in the order of cached.
 function refreshed(change: ModelServingChange) {
   const queryClient = new QueryClient()
   for (const key of cached) queryClient.setQueryData(key, {})
@@ -65,8 +66,8 @@ describe('what a change to model serving makes stale', () => {
     )
   })
 
-  it('reads a published service and the gateway again, in every cluster', () => {
-    expect(refreshed('servicePublication')).toEqual([
+  it('reads the Inference Services and the gateway again after a publish, in every cluster', () => {
+    expect(refreshed('publication')).toEqual([
       'model-serving-services/dev',
       'model-serving-services/dev/default/qwen',
       'model-serving-services/prod',

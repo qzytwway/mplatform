@@ -142,7 +142,7 @@ export function ServiceConfigForm({
         await createInferenceService(currentCluster, request)
         toast.success(t('modelServing.services.messages.created'))
       }
-      await refreshAfter('service')
+      await refreshAfter('inferenceService')
       navigate(detailPath)
     } catch (err) {
       toast.error(translateError(err, t))

@@ -45,7 +45,7 @@ export function ServicePublishCard({ service }: { service: InferenceService }) {
     } catch (err) {
       toast.error(translateError(err, t))
     } finally {
-      await refreshAfter('servicePublication')
+      await refreshAfter('publication')
       setIsPending(false)
     }
   }

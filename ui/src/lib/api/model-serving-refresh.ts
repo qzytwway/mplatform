@@ -1,8 +1,10 @@
 import { useCallback } from 'react'
 import { useQueryClient, type QueryKey } from '@tanstack/react-query'
 
-// What the model serving pages read, by the first part of its query key.
-// The queries of a cluster add the cluster's name after it.
+// What a change on the model serving pages can make stale, by the first part
+// of its query key. The queries of a cluster add the cluster's name after it.
+// Queries nothing here changes, such as usage and service health, are not
+// listed.
 export const MODEL_SERVING_QUERIES = {
   storage: 'model-serving-storage',
   models: 'model-serving-models',
@@ -25,9 +27,9 @@ type ModelServingQuery = keyof typeof MODEL_SERVING_QUERIES
 // what it changed and when to read again: some changes may have happened even
 // though the request failed.
 const STALE_AFTER = {
-  service: ['services'],
+  inferenceService: ['services'],
   // The gateway lists what it publishes.
-  servicePublication: ['services', 'gateway'],
+  publication: ['services', 'gateway'],
   caller: ['callers'],
   gateway: ['gateway'],
   // An upgraded gateway can limit its callers.

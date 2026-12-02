@@ -185,7 +185,7 @@ export function ServicesPage() {
       )
       toast.success(t('modelServing.services.messages.deleted'))
       setDeletingService(null)
-      await refreshAfter('service')
+      await refreshAfter('inferenceService')
     } catch (err) {
       toast.error(translateError(err, t))
     } finally {
