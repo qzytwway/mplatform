@@ -21,12 +21,16 @@ const {
   cluster: { rdmaResource: '' },
 }))
 
+const { invalidateQueries } = vi.hoisted(() => ({
+  invalidateQueries: vi.fn(),
+}))
+
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }))
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 vi.mock('@tanstack/react-query', () => ({
-  useQueryClient: () => ({ invalidateQueries: vi.fn() }),
+  useQueryClient: () => ({ invalidateQueries }),
   // No PriorityClasses for the scheduling fields to list.
   useQuery: () => ({ data: undefined }),
 }))
@@ -207,6 +211,11 @@ describe('ServiceConfigForm when creating', () => {
     fireEvent.click(confirm)
 
     await waitFor(() => expect(createInferenceService).toHaveBeenCalledOnce())
+    await waitFor(() =>
+      expect(invalidateQueries.mock.calls).toEqual([
+        [{ queryKey: ['model-serving-services'] }],
+      ])
+    )
     const [cluster, request] = createInferenceService.mock.calls[0]
     expect(cluster).toBe('dev')
     expect(request).toMatchObject({
