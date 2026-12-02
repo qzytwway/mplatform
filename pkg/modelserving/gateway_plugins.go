@@ -59,7 +59,7 @@ func pluginSpecs(gateway *model.ModelGateway, callers []model.ModelCaller, publi
 		"model-router": {"defaultConfig": map[string]any{"modelToHeader": modelHeader}},
 	}
 	// A gateway that has not been upgraded has no Redis for the rest.
-	if gateway.QuotaAdminKey == "" {
+	if !holdsQuotas(gateway) {
 		return specs, nil
 	}
 	// Engines only report the usage of a streamed response when the request

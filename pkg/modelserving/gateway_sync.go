@@ -16,7 +16,6 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
-	"k8s.io/klog/v2"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
@@ -136,7 +135,7 @@ func syncGateway(ctx context.Context, cs *cluster.ClientSet) error {
 			return err
 		}
 	}
-	if gateway.QuotaAdminKey == "" {
+	if !holdsQuotas(gateway) {
 		return nil
 	}
 	if err := applyIngress(ctx, cs, buildQuotaAdminIngress()); err != nil {
@@ -196,6 +195,13 @@ func deleteGatewayObjects(ctx context.Context, cs *cluster.ClientSet) error {
 	return nil
 }
 
+// holdsQuotas reports whether a gateway has the Redis its quotas and rate
+// limits are kept in. Its quota administration key marks that: a gateway
+// installed before quotas existed gets one with the upgrade that adds Redis.
+func holdsQuotas(gateway *model.ModelGateway) bool {
+	return gateway.QuotaAdminKey != ""
+}
+
 func loadGateway(clusterName string) (*model.ModelGateway, error) {
 	var gateway model.ModelGateway
 	if err := model.DB.Where("cluster_name = ?", clusterName).First(&gateway).Error; err != nil {
@@ -223,16 +229,8 @@ func (h *Handler) SyncGateway(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
-	if _, err := loadGateway(cs.Name); errors.Is(err, gorm.ErrRecordNotFound) {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "the gateway is not installed by this platform"})
-		return
-	} else if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-		return
-	}
-	if err := syncGateway(c.Request.Context(), cs); err != nil {
-		klog.Errorf("Failed to sync model gateway in cluster %s: %v", cs.Name, err)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+	if err := (clusterGateway{cs}).resync(c.Request.Context()); err != nil {
+		writeGatewayError(c, err)
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"message": "gateway synced"})
