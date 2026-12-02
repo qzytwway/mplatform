@@ -50,6 +50,8 @@ func (h *Handler) RegisterAdminRoutes(group *gin.RouterGroup) {
 	g.PUT("/clusters/:cluster/services/:namespace/:name", h.UpdateService)
 	g.GET("/clusters/:cluster/services/:namespace/:name/request", h.GetServiceRequest)
 	g.PUT("/clusters/:cluster/services/:namespace/:name/scale", h.ScaleService)
+	g.PUT("/clusters/:cluster/services/:namespace/:name/stop", h.StopService)
+	g.PUT("/clusters/:cluster/services/:namespace/:name/start", h.StartService)
 	g.DELETE("/clusters/:cluster/services/:namespace/:name", h.DeleteService)
 	g.PUT("/clusters/:cluster/services/:namespace/:name/publish", h.PublishService)
 	g.GET("/clusters/:cluster/gpus", h.ListGPUNodes)

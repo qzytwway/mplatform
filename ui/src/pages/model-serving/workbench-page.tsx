@@ -168,15 +168,16 @@ export function WorkbenchPage() {
 
   const serviceItems = services.data?.items ?? []
   const readyServices = serviceItems.filter((service) => service.ready).length
+  const runningServices = serviceItems.filter((service) => !service.stopped)
   const statusCounts = serviceItems.reduce<Record<ServiceStatus, number>>(
     (counts, service) => {
       const status = serviceStatus(
-        service.ready,
+        service,
         health.get(serviceKey(service.namespace, service.name))
       )
       return { ...counts, [status]: counts[status] + 1 }
     },
-    { notReady: 0, attention: 0, ok: 0 }
+    { notReady: 0, attention: 0, ok: 0, stopped: 0 }
   )
 
   const gpuTotals = (gpus.data?.items ?? []).reduce(
@@ -366,18 +367,20 @@ export function WorkbenchPage() {
   const stats: Stat[] = [
     {
       label: t('modelServing.workbench.servicesReady'),
-      value: services.data ? `${readyServices} / ${serviceItems.length}` : '-',
+      value: services.data
+        ? `${readyServices} / ${runningServices.length}`
+        : '-',
       detail: !services.data
         ? ''
         : serviceItems.length === 0
           ? t('modelServing.services.empty')
-          : readyServices === serviceItems.length
+          : readyServices === runningServices.length
             ? t('modelServing.workbench.allReady')
             : t('modelServing.workbench.notReady', {
-                count: serviceItems.length - readyServices,
+                count: runningServices.length - readyServices,
               }),
       to: MODEL_SERVING_PATHS.services,
-      alert: readyServices < serviceItems.length,
+      alert: readyServices < runningServices.length,
     },
     {
       label: t('modelServing.workbench.gpuAllocated'),

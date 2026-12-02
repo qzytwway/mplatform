@@ -2414,7 +2414,16 @@
       "gatewayModel": "Model name",
       "unpublishTitle": "Unpublish from the gateway?",
       "unpublishDescription": "Callers will no longer reach this model through the gateway. The service itself keeps running.",
+      "stop": "Stop",
+      "start": "Start",
+      "stopTitle": "Stop {{name}}?",
+      "stopDescription": "All its replicas are taken down and their GPUs freed. The service and its configuration are kept, and Start brings the replicas back.",
+      "stopPublishedWarning": "It is published: callers will get errors for model {{model}} until it is started.",
+      "restores": "starts with {{count}}",
+      "scaleStopped": "Start the service first to scale it.",
       "messages": {
+        "stopped": "Inference service stopped",
+        "started": "Inference service started",
         "created": "Inference service created",
         "deleted": "Inference service deleted",
         "deleteNote": "The workload, router, Service, and storage credential Secret of this inference service will be deleted.",
@@ -2736,7 +2745,8 @@
       "status": {
         "notReady": "Not ready",
         "attention": "Needs attention",
-        "ok": "OK"
+        "ok": "OK",
+        "stopped": "Stopped"
       },
       "servicesSummary": "Total {{total}} · not ready {{notReady}} · needs attention {{attention}}, listed first",
       "gpuNodes": "GPU nodes",

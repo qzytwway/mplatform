@@ -46,6 +46,7 @@ const ROW_TINTS: Record<ServiceStatus, string> = {
   notReady: 'bg-destructive/5',
   attention: 'bg-warning/5',
   ok: '',
+  stopped: '',
 }
 
 // Lists services with their current inference metrics, the ones that need
@@ -65,7 +66,7 @@ export function WorkbenchServicesTable({
         service,
         metrics,
         issues: healthIssues(metrics),
-        status: serviceStatus(service.ready, metrics),
+        status: serviceStatus(service, metrics),
       }
     })
     .sort(

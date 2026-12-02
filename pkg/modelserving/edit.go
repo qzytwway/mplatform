@@ -35,17 +35,31 @@ func storedRequest(workload *unstructured.Unstructured) (*serviceRequest, error)
 }
 
 // keepReplicas sets the replica counts of req to the service's current ones,
-// which scaling changes without editing the recorded request.
-func keepReplicas(req *serviceRequest, workload *unstructured.Unstructured) {
-	replicas := map[string]int32{}
-	for _, role := range engineRoles(workload) {
-		replicas[role.name] = role.replicas()
+// which scaling changes without editing the recorded request, or for a
+// stopped service to the ones Start restores.
+func keepReplicas(req *serviceRequest, workload *unstructured.Unstructured) error {
+	replicas, err := recordedReplicas(workload)
+	if err != nil {
+		return err
+	}
+	if replicas == nil {
+		replicas = currentReplicas(workload)
 	}
 	// A PD request leaves the service's own count at zero.
 	req.Replicas = replicas[roleDefault]
 	if req.PD != nil {
 		req.PD.Prefill.Replicas, req.PD.Decode.Replicas = replicas[rolePrefill], replicas[roleDecode]
 	}
+	return nil
+}
+
+// currentReplicas returns the replicas of each engine Role by name.
+func currentReplicas(workload *unstructured.Unstructured) map[string]int32 {
+	replicas := map[string]int32{}
+	for _, role := range engineRoles(workload) {
+		replicas[role.name] = role.replicas()
+	}
+	return replicas
 }
 
 // GetServiceRequest returns the request the edit form of a service starts
@@ -66,7 +80,10 @@ func (h *Handler) GetServiceRequest(c *gin.Context) {
 		c.JSON(http.StatusConflict, gin.H{"error": notEditable})
 		return
 	}
-	keepReplicas(req, workload)
+	if err := keepReplicas(req, workload); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
 	c.JSON(http.StatusOK, req)
 }
 
@@ -144,6 +161,14 @@ func applyEdit(c *gin.Context, cs *cluster.ClientSet, crd string, workload *unst
 	annotations := updated.GetAnnotations()
 	maps.Copy(annotations, built.GetAnnotations())
 	updated.SetAnnotations(annotations)
+	if isStopped(workload) {
+		// Built with the counts Start restores, which stopping records again.
+		stopped, err := stopWorkload(updated)
+		if err != nil {
+			return nil, err
+		}
+		updated = stopped
+	}
 	err := cs.K8sClient.Update(ctx, updated)
 	recordHistory(c, cs, crd, "update", workload, updated, err)
 	if err != nil || router == nil {

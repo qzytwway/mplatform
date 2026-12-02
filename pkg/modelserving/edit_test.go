@@ -309,7 +309,7 @@ func TestUnchangedEditRendersTheSameSpec(t *testing.T) {
 			var sent serviceRequest
 			require.NoError(t, json.Unmarshal(raw, &sent))
 			edited := parseTestRequest(t, sent)
-			keepReplicas(&edited, workload)
+			require.NoError(t, keepReplicas(&edited, workload))
 			rebuilt, err := build(&edited, chatModel(), nil)
 
 			require.NoError(t, err)

@@ -1281,6 +1281,57 @@ test.describe('model serving', () => {
       expect(await api.listServices()).toEqual([])
     })
 
+    test('stopping a service from the console takes its pods down, and starting brings its replicas back', async ({
+      page,
+    }) => {
+      const req = service({ name: 'stop-start', mode: 'single' })
+      await createReadyService(api, req, { pods: 1 })
+      await expectJSON(
+        await api.scaleService(namespace, req.name, { replicas: 2 }),
+        200
+      )
+      await waitForServiceReady(api, namespace, req.name, { pods: 2 })
+
+      await page.addInitScript((name) => {
+        localStorage.setItem('current-cluster', name)
+      }, clusterName)
+      await page.goto(`/model-serving/services/${namespace}/${req.name}`)
+      await page.getByRole('button', { name: 'Stop', exact: true }).click()
+      const dialog = page.getByRole('dialog', { name: `Stop ${req.name}?` })
+      await dialog.getByRole('button', { name: 'Stop', exact: true }).click()
+      await expect(dialog).toBeHidden()
+
+      await expect(page.getByText('Stopped', { exact: true })).toBeVisible()
+      await expect(page.getByText('starts with 2')).toBeVisible()
+      await waitForPods(namespace, req.name, { pods: 0, ready: false })
+      expect
+        .soft(
+          getObject<LeaderWorkerSet>('leaderworkerset', namespace, req.name)
+            ?.spec.replicas
+        )
+        .toBe(0)
+
+      await page.getByRole('button', { name: 'Start', exact: true }).click()
+      await waitForServiceReady(api, namespace, req.name, { pods: 2 })
+      const detail = await expectJSON<InferenceService>(
+        await api.getService(namespace, req.name),
+        200
+      )
+      expect.soft(detail.roles).toEqual([
+        expect.objectContaining({
+          name: 'default',
+          replicas: 2,
+          readyReplicas: 2,
+        }),
+      ])
+      await expect(page.getByText('Stopped', { exact: true })).toBeHidden()
+      await expect(
+        page.getByRole('button', { name: 'Stop', exact: true })
+      ).toBeVisible()
+
+      await deleteServiceAndWaitGone(api, namespace, req.name)
+    })
+
     test('pd service names longer than 30 characters are rejected', async () => {
       const response = await api.createService(
         pdService('pd-name-that-is-31-characters-x')

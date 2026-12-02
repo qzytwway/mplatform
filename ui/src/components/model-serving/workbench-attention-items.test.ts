@@ -25,6 +25,7 @@ const service = (patch: Partial<InferenceService> = {}): InferenceService => ({
   groupSize: 1,
   roles: [{ name: 'default', replicas: 2, readyReplicas: 1, ready: false }],
   ready: true,
+  stopped: false,
   published: false,
   endpoint: '',
   createdAt: '2026-01-01T00:00:00Z',
@@ -76,6 +77,14 @@ describe('attentionItems', () => {
         action: 'modelServing.workbench.attention.viewService',
       },
     ])
+  })
+  it('leaves out an inference service stopped on purpose', () => {
+    const items = attentionItems(
+      input({ services: [service({ ready: false, stopped: true })] }),
+      t
+    )
+
+    expect(items).toEqual([])
   })
   it('warns about a busy inference service from its health', () => {
     const items = attentionItems(

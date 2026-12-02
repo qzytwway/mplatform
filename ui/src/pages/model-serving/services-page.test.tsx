@@ -37,6 +37,7 @@ vi.mock('@/lib/api/model-serving', () => ({
     error: null,
     data: {
       items: [
+        { ...service('parked', false), stopped: true },
         service('healthy', true),
         service('queued', true),
         service('down', false),
@@ -73,6 +74,7 @@ describe('ServicesPage', () => {
       expect.stringMatching(/status\.notReady.*down/),
       expect.stringMatching(/status\.attention.*queued/),
       expect.stringMatching(/status\.ok.*healthy/),
+      expect.stringMatching(/status\.stopped.*parked/),
     ])
   })
 })

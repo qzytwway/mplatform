@@ -22,6 +22,10 @@ _Avoid_: Service, model service, deployment (for the service itself)
 One complete copy of the Engine within an Inference Service that answers requests on its own, possibly spanning several nodes.
 _Avoid_: Group
 
+**Stop**:
+To take an Inference Service down to no Replicas, freeing its GPUs while keeping the service and everything configured for it. To **Start** it brings back the Replica counts it had when stopped. A stopped service stays Published and keeps its Router running.
+_Avoid_: Pause, suspend, scale to zero, offline
+
 **Leader pod**:
 The pod of a Replica spanning several nodes that receives its requests and coordinates the others.
 _Avoid_: Leader role

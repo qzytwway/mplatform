@@ -417,6 +417,10 @@ func (h *Handler) ScaleService(c *gin.Context) {
 		return
 	}
 	workload, crd := existing.workload, existing.crd
+	if isStopped(workload) {
+		c.JSON(http.StatusConflict, gin.H{"error": "the inference service is stopped; start it before scaling"})
+		return
+	}
 	var req scaleRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})

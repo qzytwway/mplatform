@@ -84,7 +84,9 @@ func admitService(ctx context.Context, cs *cluster.ClientSet, existing *existing
 	}
 	if existing != nil {
 		// Scaling changes replicas without editing the recorded request.
-		keepReplicas(&req, existing.workload)
+		if err := keepReplicas(&req, existing.workload); err != nil {
+			return nil, "", refuse(http.StatusInternalServerError, err)
+		}
 	}
 	composed, err := composeService(ctx, cs, &req, served, storage)
 	return composed, crd, err

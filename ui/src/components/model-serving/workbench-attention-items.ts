@@ -70,7 +70,7 @@ export function attentionItems(
     const { name, namespace } = service
     const key = serviceKey(namespace, name)
     const to = MODEL_SERVING_PATHS.service(namespace, name)
-    if (!service.ready)
+    if (!service.ready && !service.stopped)
       items.push({
         key: `${key}/ready`,
         critical: true,

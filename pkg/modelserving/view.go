@@ -26,6 +26,9 @@ type serviceRole struct {
 	Ready     bool  `json:"ready"`
 	GroupSize int64 `json:"groupSize,omitempty"`
 	GPUCount  int64 `json:"gpuCount,omitempty"`
+	// RestoreReplicas is set on the engine Roles of a stopped service: the
+	// replicas Start brings them back to.
+	RestoreReplicas int32 `json:"restoreReplicas,omitempty"`
 }
 
 type inferenceService struct {
@@ -42,9 +45,11 @@ type inferenceService struct {
 	GroupSize  int64         `json:"groupSize"`
 	Roles      []serviceRole `json:"roles"`
 	Ready      bool          `json:"ready"`
-	Published  bool          `json:"published"`
-	Endpoint   string        `json:"endpoint"`
-	CreatedAt  time.Time     `json:"createdAt"`
+	// Stopped on purpose by an administrator; a stopped service is not ready.
+	Stopped   bool      `json:"stopped"`
+	Published bool      `json:"published"`
+	Endpoint  string    `json:"endpoint"`
+	CreatedAt time.Time `json:"createdAt"`
 }
 
 type servicePod struct {
@@ -105,6 +110,12 @@ func describeService(ctx context.Context, cs *cluster.ClientSet, workload *unstr
 	} else {
 		ready, _, _ := unstructured.NestedInt64(workload.Object, "status", "readyReplicas")
 		service.Roles = []serviceRole{{Name: roleDefault, Replicas: roles[0].replicas(), ReadyReplicas: int32(ready)}}
+	}
+	// A record that cannot be read shows no counts here; Start reports it.
+	restore, _ := recordedReplicas(workload)
+	service.Stopped = isStopped(workload)
+	for i := range service.Roles {
+		service.Roles[i].RestoreReplicas = restore[service.Roles[i].Name]
 	}
 	if hasRouter(workload) {
 		service.Roles = append(service.Roles, routerRole(router))

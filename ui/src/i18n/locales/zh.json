@@ -2414,7 +2414,16 @@
       "gatewayModel": "模型名称",
       "unpublishTitle": "确定取消发布？",
       "unpublishDescription": "调用方将无法再通过网关访问该模型，服务本身继续运行。",
+      "stop": "停止",
+      "start": "启动",
+      "stopTitle": "确定停止 {{name}}？",
+      "stopDescription": "将停止它的所有副本并释放 GPU。服务及其配置会保留，启动后恢复原有副本数。",
+      "stopPublishedWarning": "它已发布：启动之前，调用方请求模型 {{model}} 都会出错。",
+      "restores": "启动后 {{count}}",
+      "scaleStopped": "请先启动服务，再扩缩容。",
       "messages": {
+        "stopped": "推理服务已停止",
+        "started": "推理服务已启动",
         "created": "推理服务已创建",
         "deleted": "推理服务已删除",
         "deleteNote": "将删除该推理服务的工作负载、路由、Service 和存储凭证 Secret。",
@@ -2736,7 +2745,8 @@
       "status": {
         "notReady": "未就绪",
         "attention": "需关注",
-        "ok": "正常"
+        "ok": "正常",
+        "stopped": "已停止"
       },
       "servicesSummary": "共 {{total}} 个 · {{notReady}} 个未就绪 · {{attention}} 个需关注，有问题的排在前面",
       "gpuNodes": "GPU 节点",
