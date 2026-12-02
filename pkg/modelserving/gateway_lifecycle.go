@@ -3,6 +3,7 @@ package modelserving
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 
@@ -20,8 +21,8 @@ import (
 // platform configures it with. The saved gateway says whether the platform
 // installed it, so the methods here write it after its release is in and
 // delete it after its release is out. A saved gateway whose plugins or
-// release then fail can be resynced or uninstalled. A release whose gateway
-// could not be saved cannot: neither route gets past it.
+// release then fail can be resynced or uninstalled, and a release whose
+// gateway could not be saved is taken back out.
 
 const gatewayNotInstalled = "the gateway is not installed by this platform"
 
@@ -67,7 +68,7 @@ func (g clusterGateway) install(ctx context.Context, operator uint, req *install
 		return err
 	}
 	if err := model.DB.Create(&gateway).Error; err != nil {
-		return err
+		return g.undoRelease(operator, err)
 	}
 	return g.configureNew(ctx, "installed")
 }
@@ -86,6 +87,19 @@ func generateMissingKeys(gateway *model.ModelGateway) error {
 		*secret = model.SecretString(generated)
 	}
 	return nil
+}
+
+// undoRelease takes the release of a gateway that could not be saved back
+// out and returns why it could not. A release without a saved gateway is one
+// neither route gets past: install finds it installed, uninstall finds no
+// gateway.
+func (g clusterGateway) undoRelease(operator uint, saveErr error) error {
+	if err := gatewayRelease.uninstall(g.cs, operator); err != nil {
+		klog.Errorf("Failed to remove the release of the model gateway that could not be saved in cluster %s: %v", g.cs.Name, err)
+		return fmt.Errorf("%w; its release %s in namespace %s could not be removed either, uninstall it with helm before installing the gateway again: %w",
+			saveErr, gatewayReleaseName, gatewayNamespace, err)
+	}
+	return saveErr
 }
 
 func (g clusterGateway) installRelease(ctx context.Context, operator uint, gateway *model.ModelGateway) error {
