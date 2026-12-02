@@ -11,6 +11,7 @@ const STYLES: Record<ServiceStatus, { badge: string; dot: string }> = {
   },
   attention: { badge: 'border-warning/40 text-warning', dot: 'bg-warning' },
   ok: { badge: 'text-muted-foreground', dot: 'bg-success' },
+  stopped: { badge: 'text-muted-foreground', dot: 'bg-muted-foreground' },
 }
 
 export function ServiceStatusBadge({ status }: { status: ServiceStatus }) {

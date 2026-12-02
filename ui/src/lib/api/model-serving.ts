@@ -78,6 +78,8 @@ export interface InferenceService {
   groupSize: number
   roles: InferenceServiceRole[]
   ready: boolean
+  // Stopped on purpose by an administrator; a stopped service is not ready.
+  stopped: boolean
   published: boolean
   endpoint: string
   createdAt: string
@@ -92,6 +94,9 @@ export interface InferenceServiceRole {
   // Set on PD roles, which size their groups apart.
   groupSize?: number
   gpuCount?: number
+  // Set on the engine roles of a stopped service: the replicas Start
+  // brings back.
+  restoreReplicas?: number
 }
 
 export interface InferencePod {
@@ -551,6 +556,20 @@ export function scaleInferenceService(
   return apiClient.put<InferenceService>(
     `${servicePath(cluster, namespace, name)}/scale`,
     request
+  )
+}
+
+// Stop takes every engine role to zero replicas; Start brings back the
+// counts it had.
+export function setInferenceServiceRunning(
+  cluster: string,
+  namespace: string,
+  name: string,
+  running: boolean
+) {
+  return apiClient.put<InferenceService>(
+    `${servicePath(cluster, namespace, name)}/${running ? 'start' : 'stop'}`,
+    {}
   )
 }
 

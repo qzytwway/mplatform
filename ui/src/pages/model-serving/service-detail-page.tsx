@@ -8,10 +8,14 @@ import { toast } from 'sonner'
 
 import {
   deleteInferenceService,
+  setInferenceServiceRunning,
   useInferenceService,
   useServiceOptions,
 } from '@/lib/api/model-serving'
-import { MODEL_SERVING_QUERIES } from '@/lib/api/model-serving-refresh'
+import {
+  MODEL_SERVING_QUERIES,
+  useRefreshAfter,
+} from '@/lib/api/model-serving-refresh'
 import { MODEL_SERVING_PATHS } from '@/lib/model-serving-paths'
 import { translateError } from '@/lib/utils'
 import { useCluster } from '@/hooks/use-cluster'
@@ -29,12 +33,14 @@ import {
 } from '@/components/ui/table'
 import { DeleteConfirmationDialog } from '@/components/delete-confirmation-dialog'
 import { ErrorMessage } from '@/components/error-message'
+import { ConfirmDialog } from '@/components/model-serving/confirm-dialog'
 import { DetailItem } from '@/components/model-serving/detail-item'
 import { formatGPUSpec } from '@/components/model-serving/gpu-spec'
 import { ServiceDeploymentCard } from '@/components/model-serving/service-deployment-card'
 import { engineLabel } from '@/components/model-serving/service-modes'
 import { ServicePodsTable } from '@/components/model-serving/service-pods-table'
 import { ServicePublishCard } from '@/components/model-serving/service-publish-card'
+import { ServiceStatusBadge } from '@/components/model-serving/service-status-badge'
 import { SharedSubdomainAlert } from '@/components/model-serving/shared-subdomain-alert'
 
 export function ServiceDetailPage() {
@@ -52,6 +58,28 @@ export function ServiceDetailPage() {
   const { data: options } = useServiceOptions()
   const [confirmingDelete, setConfirmingDelete] = useState(false)
   const [isDeleting, setIsDeleting] = useState(false)
+  const refreshAfter = useRefreshAfter()
+  const [confirmingStop, setConfirmingStop] = useState(false)
+  const [isSettingRunning, setIsSettingRunning] = useState(false)
+
+  const setRunning = async (running: boolean) => {
+    if (!currentCluster) return
+    setIsSettingRunning(true)
+    try {
+      await setInferenceServiceRunning(currentCluster, namespace, name, running)
+      toast.success(
+        running
+          ? t('modelServing.services.messages.started')
+          : t('modelServing.services.messages.stopped')
+      )
+      setConfirmingStop(false)
+    } catch (err) {
+      toast.error(translateError(err, t))
+    } finally {
+      await refreshAfter('inferenceService')
+      setIsSettingRunning(false)
+    }
+  }
 
   const handleDelete = async () => {
     if (!currentCluster) return
@@ -107,7 +135,9 @@ export function ServiceDetailPage() {
         <div className="min-w-0">
           <div className="flex min-w-0 items-center gap-2">
             <h1 className="truncate text-2xl font-bold">{service.name}</h1>
-            {service.ready ? (
+            {service.stopped ? (
+              <ServiceStatusBadge status="stopped" />
+            ) : service.ready ? (
               <Badge variant="outline">{t('common.fields.ready')}</Badge>
             ) : (
               <Badge variant="secondary">{t('common.messages.notReady')}</Badge>
@@ -219,14 +249,32 @@ export function ServiceDetailPage() {
         <CardHeader>
           <div className="flex items-center justify-between gap-4">
             <CardTitle>{t('common.fields.replicas')}</CardTitle>
-            <Button
-              variant="outline"
-              onClick={() =>
-                navigate(MODEL_SERVING_PATHS.serviceScale(namespace, name))
-              }
-            >
-              {t('common.actions.scale')}
-            </Button>
+            <div className="flex gap-2">
+              {service.stopped ? (
+                <Button
+                  variant="outline"
+                  onClick={() => void setRunning(true)}
+                  disabled={isSettingRunning}
+                >
+                  {t('modelServing.services.start')}
+                </Button>
+              ) : (
+                <Button
+                  variant="outline"
+                  onClick={() => setConfirmingStop(true)}
+                >
+                  {t('modelServing.services.stop')}
+                </Button>
+              )}
+              <Button
+                variant="outline"
+                onClick={() =>
+                  navigate(MODEL_SERVING_PATHS.serviceScale(namespace, name))
+                }
+              >
+                {t('common.actions.scale')}
+              </Button>
+            </div>
           </div>
         </CardHeader>
         <CardContent>
@@ -252,6 +300,13 @@ export function ServiceDetailPage() {
                     </TableCell>
                     <TableCell className="tabular-nums">
                       {role.replicas}
+                      {!!role.restoreReplicas && (
+                        <span className="ml-2 text-muted-foreground">
+                          {t('modelServing.services.restores', {
+                            count: role.restoreReplicas,
+                          })}
+                        </span>
+                      )}
                     </TableCell>
                   </TableRow>
                 ))}
@@ -279,6 +334,24 @@ export function ServiceDetailPage() {
           />
         </CardContent>
       </Card>
+
+      <ConfirmDialog
+        open={confirmingStop}
+        onOpenChange={setConfirmingStop}
+        title={t('modelServing.services.stopTitle', { name: service.name })}
+        description={[
+          t('modelServing.services.stopDescription'),
+          service.published &&
+            t('modelServing.services.stopPublishedWarning', {
+              model: service.model,
+            }),
+        ]
+          .filter(Boolean)
+          .join(' ')}
+        confirmLabel={t('modelServing.services.stop')}
+        onConfirm={() => void setRunning(false)}
+        isPending={isSettingRunning}
+      />
 
       <DeleteConfirmationDialog
         open={confirmingDelete}

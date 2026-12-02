@@ -171,12 +171,12 @@ export function WorkbenchPage() {
   const statusCounts = serviceItems.reduce<Record<ServiceStatus, number>>(
     (counts, service) => {
       const status = serviceStatus(
-        service.ready,
+        service,
         health.get(serviceKey(service.namespace, service.name))
       )
       return { ...counts, [status]: counts[status] + 1 }
     },
-    { notReady: 0, attention: 0, ok: 0 }
+    { notReady: 0, attention: 0, ok: 0, stopped: 0 }
   )
 
   const gpuTotals = (gpus.data?.items ?? []).reduce(

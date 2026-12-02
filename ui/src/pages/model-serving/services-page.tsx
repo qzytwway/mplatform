@@ -55,7 +55,7 @@ export function ServicesPage() {
         .map((service) => ({
           ...service,
           status: serviceStatus(
-            service.ready,
+            service,
             health?.get(serviceKey(service.namespace, service.name))
           ),
         }))
@@ -150,6 +150,8 @@ export function ServicesPage() {
                 {service.roles.length > 1 &&
                   `${t(`modelServing.roles.${role.name}`, { defaultValue: role.name })} `}
                 {role.readyReplicas}/{role.replicas}
+                {!!role.restoreReplicas &&
+                  ` · ${t('modelServing.services.restores', { count: role.restoreReplicas })}`}
               </Badge>
             ))}
           </div>

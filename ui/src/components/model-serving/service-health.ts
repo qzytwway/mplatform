@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 
+import type { InferenceService } from '@/lib/api/model-serving'
 import { queryPrometheus } from '@/lib/api/prometheus'
 import { ENGINE_METRICS } from '@/lib/engine-metrics'
 import { useCluster } from '@/hooks/use-cluster'
@@ -97,15 +98,16 @@ export function healthIssues(health: ServiceHealth | undefined) {
   }
 }
 
-export type ServiceStatus = 'notReady' | 'attention' | 'ok'
+export type ServiceStatus = 'notReady' | 'attention' | 'ok' | 'stopped'
 
 // Where a service stands on the workbench: not ready is worse than running
-// with a health issue.
+// with a health issue. A stopped service is down on purpose, not failing.
 export function serviceStatus(
-  ready: boolean,
+  service: Pick<InferenceService, 'ready' | 'stopped'>,
   health: ServiceHealth | undefined
 ): ServiceStatus {
-  if (!ready) return 'notReady'
+  if (service.stopped) return 'stopped'
+  if (!service.ready) return 'notReady'
   return Object.values(healthIssues(health)).some(Boolean) ? 'attention' : 'ok'
 }
 
@@ -114,6 +116,7 @@ export const SERVICE_STATUS_ORDER: Record<ServiceStatus, number> = {
   notReady: 0,
   attention: 1,
   ok: 2,
+  stopped: 3,
 }
 
 export function formatMs(ms: number) {
