@@ -1,5 +1,4 @@
 import { useState, type FormEvent } from 'react'
-import { useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { toast } from 'sonner'
@@ -12,6 +11,7 @@ import {
   type AdjustQuotaRequest,
   type ModelCaller,
 } from '@/lib/api/model-gateway'
+import { useRefreshAfter } from '@/lib/api/model-serving-refresh'
 import { MODEL_SERVING_PATHS } from '@/lib/model-serving-paths'
 import { translateError } from '@/lib/utils'
 import { useCluster } from '@/hooks/use-cluster'
@@ -87,7 +87,7 @@ function CallerQuotaForm({
 }) {
   const { t } = useTranslation()
   const navigate = useNavigate()
-  const queryClient = useQueryClient()
+  const refreshAfter = useRefreshAfter()
   const { currentCluster } = useCluster()
   const [action, setAction] = useState<AdjustQuotaRequest['action']>('add')
   const [tokens, setTokens] = useState('')
@@ -111,7 +111,7 @@ function CallerQuotaForm({
     } catch (err) {
       toast.error(translateError(err, t))
     } finally {
-      void queryClient.invalidateQueries({ queryKey: ['model-callers'] })
+      void refreshAfter('caller')
       setIsSaving(false)
     }
   }

@@ -30,8 +30,7 @@ export function LLMDCard() {
       resourceName="llm-d"
       install={() => installLLMD(currentCluster)}
       uninstall={() => uninstallLLMD(currentCluster)}
-      // The service form reads whether llm-d can be chosen from the status.
-      invalidates={['model-serving-llmd', 'model-serving-status']}
+      changes="llmd"
       note={
         defined
           ? t(

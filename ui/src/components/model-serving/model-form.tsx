@@ -1,5 +1,4 @@
 import { useState, type FormEvent } from 'react'
-import { useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
@@ -11,6 +10,7 @@ import {
   type ModelType,
   type ServedModel,
 } from '@/lib/api/model-serving'
+import { useRefreshAfter } from '@/lib/api/model-serving-refresh'
 import { MODEL_SERVING_PATHS } from '@/lib/model-serving-paths'
 import { translateError } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -44,7 +44,7 @@ interface ModelFormProps {
 export function ModelForm({ model, storageConfigured }: ModelFormProps) {
   const { t } = useTranslation()
   const navigate = useNavigate()
-  const queryClient = useQueryClient()
+  const refreshAfter = useRefreshAfter()
   const [name, setName] = useState(model?.name ?? '')
   const [type, setType] = useState<ModelType>(model?.type ?? 'chat')
   const [sourceType, setSourceType] = useState<ModelSourceType>(
@@ -76,9 +76,7 @@ export function ModelForm({ model, storageConfigured }: ModelFormProps) {
         await createServedModel(request)
         toast.success(t('modelServing.models.messages.created'))
       }
-      await queryClient.invalidateQueries({
-        queryKey: ['model-serving-models'],
-      })
+      await refreshAfter('model')
       navigate(MODEL_SERVING_PATHS.models)
     } catch (err) {
       toast.error(translateError(err, t))

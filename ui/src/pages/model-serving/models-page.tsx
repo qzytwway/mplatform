@@ -1,6 +1,5 @@
 import { useMemo, useState } from 'react'
 import { IconEdit, IconPlus, IconTrash } from '@tabler/icons-react'
-import { useQueryClient } from '@tanstack/react-query'
 import { ColumnDef } from '@tanstack/react-table'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router-dom'
@@ -12,6 +11,7 @@ import {
   useServedModels,
   type ServedModel,
 } from '@/lib/api/model-serving'
+import { useRefreshAfter } from '@/lib/api/model-serving-refresh'
 import { MODEL_SERVING_PATHS } from '@/lib/model-serving-paths'
 import { translateError } from '@/lib/utils'
 import { Badge } from '@/components/ui/badge'
@@ -26,7 +26,7 @@ import { StorageCard } from '@/components/model-serving/storage-card'
 export function ModelsPage() {
   const { t } = useTranslation()
   const navigate = useNavigate()
-  const queryClient = useQueryClient()
+  const refreshAfter = useRefreshAfter()
   const { data, isLoading, error } = useServedModels()
   const { data: storageData } = useModelStorage()
   const [deletingModel, setDeletingModel] = useState<ServedModel | null>(null)
@@ -115,9 +115,7 @@ export function ModelsPage() {
       await deleteServedModel(deletingModel.id)
       toast.success(t('modelServing.models.messages.deleted'))
       setDeletingModel(null)
-      await queryClient.invalidateQueries({
-        queryKey: ['model-serving-models'],
-      })
+      await refreshAfter('model')
     } catch (err) {
       toast.error(translateError(err, t))
     } finally {

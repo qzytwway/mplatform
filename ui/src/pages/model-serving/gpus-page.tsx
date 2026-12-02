@@ -1,5 +1,4 @@
 import { useState } from 'react'
-import { useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
@@ -10,6 +9,7 @@ import {
   type GPUMode,
   type GPUNode,
 } from '@/lib/api/model-serving'
+import { useRefreshAfter } from '@/lib/api/model-serving-refresh'
 import { translateError } from '@/lib/utils'
 import { useCluster } from '@/hooks/use-cluster'
 import { Badge } from '@/components/ui/badge'
@@ -28,7 +28,7 @@ import { GPUComponentCards } from '@/components/model-serving/gpu-component-card
 
 export function GPUsPage() {
   const { t } = useTranslation()
-  const queryClient = useQueryClient()
+  const refreshAfter = useRefreshAfter()
   const { currentCluster } = useCluster()
   const { data, isLoading, error } = useGPUNodes()
   const { data: components } = useGPUComponents()
@@ -58,7 +58,7 @@ export function GPUsPage() {
       )
       toast.success(t('modelServing.gpus.messages.modeChanged'))
       setSwitching(null)
-      await queryClient.invalidateQueries({ queryKey: ['model-serving-gpus'] })
+      await refreshAfter('gpuNodeMode')
     } catch (err) {
       toast.error(translateError(err, t))
     } finally {

@@ -25,7 +25,7 @@ export function FluidCard() {
       resourceName="Fluid"
       install={() => installFluid(currentCluster)}
       uninstall={() => uninstallFluid(currentCluster)}
-      invalidates={['model-serving-fluid']}
+      changes="fluid"
       note={status.crd ? t('modelServing.fluid.crdPresent') : undefined}
     />
   )

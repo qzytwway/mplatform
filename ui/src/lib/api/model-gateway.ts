@@ -4,6 +4,7 @@ import { useCluster } from '@/hooks/use-cluster'
 
 import { apiClient } from '../api-client'
 import { clusterPath } from './model-serving'
+import { MODEL_SERVING_QUERIES } from './model-serving-refresh'
 import type { ComponentChart } from './shared'
 
 export interface GatewayStatus {
@@ -74,7 +75,7 @@ const QUOTAS_REFRESH_MS = 30000
 export function useGatewayStatus() {
   const { currentCluster } = useCluster()
   return useQuery({
-    queryKey: ['model-gateway', currentCluster],
+    queryKey: [MODEL_SERVING_QUERIES.gateway, currentCluster],
     queryFn: () =>
       apiClient.get<GatewayStatus>(clusterPath(currentCluster, '/gateway')),
     enabled: !!currentCluster,
@@ -109,7 +110,7 @@ export function syncGateway(cluster: string) {
 export function useModelCallers() {
   const { currentCluster } = useCluster()
   return useQuery({
-    queryKey: ['model-callers', currentCluster],
+    queryKey: [MODEL_SERVING_QUERIES.callers, currentCluster],
     queryFn: () =>
       apiClient.get<{ items: ModelCaller[] }>(
         clusterPath(currentCluster, '/callers')
@@ -149,7 +150,7 @@ export function deleteModelCaller(cluster: string, id: number) {
 export function useCallerQuotas() {
   const { currentCluster } = useCluster()
   return useQuery({
-    queryKey: ['model-callers', currentCluster, 'quotas'],
+    queryKey: [MODEL_SERVING_QUERIES.callers, currentCluster, 'quotas'],
     queryFn: () =>
       apiClient.get<CallerQuotas>(
         clusterPath(currentCluster, '/callers/quotas')

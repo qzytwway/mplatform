@@ -25,7 +25,7 @@ vi.mock('@/components/chart-requirement', () => ({
   ChartRequirement: () => null,
 }))
 
-const chart = { name: 'fluid', version: '1.0.8' }
+const chart = { name: 'llm-d', version: '1.0.8' }
 const installButton = () =>
   screen.getByRole('button', { name: 'modelServing.addons.install' })
 
@@ -33,13 +33,13 @@ function renderCard(props: Partial<Parameters<typeof AddonCard>[0]> = {}) {
   const install = vi.fn().mockResolvedValue({})
   render(
     <AddonCard
-      name="fluid"
+      name="llmd"
       installed={false}
       chart={chart}
-      resourceName="Fluid"
+      resourceName="llm-d"
       install={install}
       uninstall={vi.fn()}
-      invalidates={['model-serving-fluid', 'model-serving-status']}
+      changes="llmd"
       {...props}
     />
   )
@@ -50,21 +50,21 @@ describe('AddonCard', () => {
   it('installs an Add-on and reads its queries again', async () => {
     const install = renderCard({ note: 'the CRD is already there' })
 
-    expect(screen.getByText('modelServing.fluid.title')).toBeVisible()
+    expect(screen.getByText('modelServing.llmd.title')).toBeVisible()
     expect(screen.getByText('the CRD is already there')).toBeVisible()
     fireEvent.click(installButton())
 
     await waitFor(() => expect(install).toHaveBeenCalledOnce())
     await waitFor(() =>
       expect(invalidateQueries.mock.calls).toEqual([
-        [{ queryKey: ['model-serving-fluid'] }],
+        [{ queryKey: ['model-serving-llmd'] }],
         [{ queryKey: ['model-serving-status'] }],
       ])
     )
   })
 
   it.each([
-    ['a chart that is missing', { chart: { name: 'fluid' } }],
+    ['a chart that is missing', { chart: { name: 'llm-d' } }],
     ['a blocker', { blocker: 'install the GPU Operator first' }],
     ['nothing left to install', { installDisabled: true }],
   ])('cannot be installed with %s', (_, props) => {
@@ -76,7 +76,7 @@ describe('AddonCard', () => {
   it('shows an installed Add-on with its version and offers to uninstall it', () => {
     renderCard({ installed: true, version: '1.0.8' })
 
-    expect(screen.getByText('modelServing.fluid.installed')).toBeVisible()
+    expect(screen.getByText('modelServing.llmd.installed')).toBeVisible()
     expect(screen.getByText('1.0.8')).toBeVisible()
     expect(
       screen.getByRole('button', { name: 'modelServing.addons.uninstall' })

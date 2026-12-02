@@ -6,7 +6,6 @@ import {
   IconRefresh,
   IconTrash,
 } from '@tabler/icons-react'
-import { useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
@@ -21,6 +20,7 @@ import {
   useModelCallers,
   type ModelCaller,
 } from '@/lib/api/model-gateway'
+import { useRefreshAfter } from '@/lib/api/model-serving-refresh'
 import { MODEL_SERVING_PATHS } from '@/lib/model-serving-paths'
 import { translateError } from '@/lib/utils'
 import { useCluster } from '@/hooks/use-cluster'
@@ -41,7 +41,7 @@ export function CallersCard({
 }) {
   const { t } = useTranslation()
   const navigate = useNavigate()
-  const queryClient = useQueryClient()
+  const refreshAfter = useRefreshAfter()
   const { currentCluster } = useCluster()
   const { data, isLoading, error } = useModelCallers()
   const quotas = useCallerQuotas()
@@ -62,9 +62,7 @@ export function CallersCard({
   const [revealedKeys, setRevealedKeys] = useState<Record<number, string>>({})
   const [pendingID, setPendingID] = useState<number | null>(null)
 
-  // Quotas share this key prefix, so they are refreshed too.
-  const refreshCallers = () =>
-    queryClient.invalidateQueries({ queryKey: ['model-callers'] })
+  const refreshCallers = () => refreshAfter('caller')
 
   const toggleKey = async (caller: ModelCaller) => {
     if (!currentCluster) return

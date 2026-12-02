@@ -126,9 +126,9 @@ describe('ScaleServiceForm for PD services', () => {
     submit()
 
     await waitFor(() =>
-      expect(invalidate).toHaveBeenCalledWith({
-        queryKey: ['model-serving-services'],
-      })
+      expect(invalidate.mock.calls).toEqual([
+        [{ queryKey: ['model-serving-services'] }],
+      ])
     )
   })
 })
