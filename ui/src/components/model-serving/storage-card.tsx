@@ -1,10 +1,10 @@
 import { useState } from 'react'
-import { useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
 import { toast } from 'sonner'
 
 import { deleteModelStorage, useModelStorage } from '@/lib/api/model-serving'
+import { useRefreshAfter } from '@/lib/api/model-serving-refresh'
 import { MODEL_SERVING_PATHS } from '@/lib/model-serving-paths'
 import { translateError } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -14,7 +14,7 @@ import { DeleteConfirmationDialog } from '@/components/delete-confirmation-dialo
 
 export function StorageCard() {
   const { t } = useTranslation()
-  const queryClient = useQueryClient()
+  const refreshAfter = useRefreshAfter()
   const { data, isLoading, error } = useModelStorage()
   const [confirmingDelete, setConfirmingDelete] = useState(false)
   const [isDeleting, setIsDeleting] = useState(false)
@@ -26,9 +26,7 @@ export function StorageCard() {
       await deleteModelStorage()
       toast.success(t('modelServing.storage.messages.deleted'))
       setConfirmingDelete(false)
-      await queryClient.invalidateQueries({
-        queryKey: ['model-serving-storage'],
-      })
+      await refreshAfter('storage')
     } catch (err) {
       toast.error(translateError(err, t))
     } finally {

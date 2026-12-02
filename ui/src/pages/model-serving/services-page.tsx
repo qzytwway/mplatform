@@ -1,6 +1,5 @@
 import { useMemo, useState } from 'react'
 import { IconCopy, IconPlus, IconTrash } from '@tabler/icons-react'
-import { useQueryClient } from '@tanstack/react-query'
 import { ColumnDef } from '@tanstack/react-table'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router-dom'
@@ -13,6 +12,7 @@ import {
   useServiceOptions,
   type InferenceService,
 } from '@/lib/api/model-serving'
+import { useRefreshAfter } from '@/lib/api/model-serving-refresh'
 import { MODEL_SERVING_PATHS } from '@/lib/model-serving-paths'
 import { getAge, translateError } from '@/lib/utils'
 import { useCluster } from '@/hooks/use-cluster'
@@ -29,7 +29,7 @@ import { engineLabel } from '@/components/model-serving/service-modes'
 export function ServicesPage() {
   const { t } = useTranslation()
   const navigate = useNavigate()
-  const queryClient = useQueryClient()
+  const refreshAfter = useRefreshAfter()
   const { currentCluster } = useCluster()
   const { data, isLoading, error } = useInferenceServices()
   const { data: status } = useModelServingStatus()
@@ -185,9 +185,7 @@ export function ServicesPage() {
       )
       toast.success(t('modelServing.services.messages.deleted'))
       setDeletingService(null)
-      await queryClient.invalidateQueries({
-        queryKey: ['model-serving-services'],
-      })
+      await refreshAfter('service')
     } catch (err) {
       toast.error(translateError(err, t))
     } finally {

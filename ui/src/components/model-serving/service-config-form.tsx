@@ -1,5 +1,4 @@
 import { useState, type FormEvent, type ReactNode } from 'react'
-import { useQueryClient } from '@tanstack/react-query'
 import { ChevronDown, ChevronRight } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router-dom'
@@ -20,6 +19,7 @@ import {
   type ModelType,
   type ServiceOptions,
 } from '@/lib/api/model-serving'
+import { useRefreshAfter } from '@/lib/api/model-serving-refresh'
 import { MODEL_SERVING_PATHS } from '@/lib/model-serving-paths'
 import { translateError } from '@/lib/utils'
 import { useCluster } from '@/hooks/use-cluster'
@@ -81,7 +81,7 @@ export function ServiceConfigForm({
   const { engines } = options
   const { t } = useTranslation()
   const navigate = useNavigate()
-  const queryClient = useQueryClient()
+  const refreshAfter = useRefreshAfter()
   const { currentCluster } = useCluster()
   const { data: models } = useServedModels()
   const { data: gpuNodes } = useGPUNodes()
@@ -142,9 +142,7 @@ export function ServiceConfigForm({
         await createInferenceService(currentCluster, request)
         toast.success(t('modelServing.services.messages.created'))
       }
-      await queryClient.invalidateQueries({
-        queryKey: ['model-serving-services'],
-      })
+      await refreshAfter('service')
       navigate(detailPath)
     } catch (err) {
       toast.error(translateError(err, t))

@@ -1,5 +1,4 @@
 import { useState, type FormEvent } from 'react'
-import { useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
@@ -8,6 +7,7 @@ import {
   scaleInferenceService,
   type InferenceServiceDetail,
 } from '@/lib/api/model-serving'
+import { useRefreshAfter } from '@/lib/api/model-serving-refresh'
 import { MODEL_SERVING_PATHS } from '@/lib/model-serving-paths'
 import { translateError } from '@/lib/utils'
 import { useCluster } from '@/hooks/use-cluster'
@@ -26,7 +26,7 @@ export function ScaleServiceForm({
 }) {
   const { t } = useTranslation()
   const navigate = useNavigate()
-  const queryClient = useQueryClient()
+  const refreshAfter = useRefreshAfter()
   const { currentCluster } = useCluster()
   const detailPath = MODEL_SERVING_PATHS.service(
     service.namespace,
@@ -69,9 +69,7 @@ export function ScaleServiceForm({
     } finally {
       setIsScaling(false)
       // A scale that failed halfway has changed the service too.
-      void queryClient.invalidateQueries({
-        queryKey: ['model-serving-services'],
-      })
+      void refreshAfter('service')
     }
   }
 

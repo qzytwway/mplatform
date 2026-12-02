@@ -1,5 +1,4 @@
 import { useState, type FormEvent } from 'react'
-import { useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router-dom'
@@ -10,6 +9,7 @@ import {
   useModelStorage,
   type ModelStorage,
 } from '@/lib/api/model-serving'
+import { useRefreshAfter } from '@/lib/api/model-serving-refresh'
 import { MODEL_SERVING_PATHS } from '@/lib/model-serving-paths'
 import { translateError } from '@/lib/utils'
 import { usePageTitle } from '@/hooks/use-page-title'
@@ -59,7 +59,7 @@ export function StorageConfigPage() {
 function StorageForm({ storage }: { storage: ModelStorage | null }) {
   const { t } = useTranslation()
   const navigate = useNavigate()
-  const queryClient = useQueryClient()
+  const refreshAfter = useRefreshAfter()
   const [endpoint, setEndpoint] = useState(storage?.endpoint ?? '')
   const [bucket, setBucket] = useState(storage?.bucket ?? '')
   const [region, setRegion] = useState(storage?.region ?? '')
@@ -83,9 +83,7 @@ function StorageForm({ storage }: { storage: ModelStorage | null }) {
         downloaderImage: downloaderImage.trim(),
       })
       toast.success(t('modelServing.storage.messages.saved'))
-      await queryClient.invalidateQueries({
-        queryKey: ['model-serving-storage'],
-      })
+      await refreshAfter('storage')
       navigate(MODEL_SERVING_PATHS.models)
     } catch (err) {
       toast.error(translateError(err, t))

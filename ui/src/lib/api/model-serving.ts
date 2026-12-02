@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useCluster } from '@/hooks/use-cluster'
 
 import { apiClient } from '../api-client'
+import { MODEL_SERVING_QUERIES } from './model-serving-refresh'
 import type { ComponentChart } from './shared'
 
 export type ModelType = 'chat' | 'embedding'
@@ -348,7 +349,7 @@ export function clusterPath(cluster: string | null, path: string) {
 
 export function useModelStorage() {
   return useQuery({
-    queryKey: ['model-serving-storage'],
+    queryKey: [MODEL_SERVING_QUERIES.storage],
     queryFn: () =>
       apiClient.get<{ storage: ModelStorage | null }>(`${BASE}/storage`),
   })
@@ -364,7 +365,7 @@ export function deleteModelStorage() {
 
 export function useServedModels() {
   return useQuery({
-    queryKey: ['model-serving-models'],
+    queryKey: [MODEL_SERVING_QUERIES.models],
     queryFn: () => apiClient.get<{ items: ServedModel[] }>(`${BASE}/models`),
   })
 }
@@ -395,7 +396,7 @@ export interface ServiceOptions {
 
 export function useServiceOptions() {
   return useQuery({
-    queryKey: ['model-serving-service-options'],
+    queryKey: [MODEL_SERVING_QUERIES.serviceOptions],
     queryFn: () => apiClient.get<ServiceOptions>(`${BASE}/service-options`),
     staleTime: Infinity,
   })
@@ -416,7 +417,7 @@ export function deleteServedModel(id: number) {
 export function useModelServingStatus() {
   const { currentCluster } = useCluster()
   return useQuery({
-    queryKey: ['model-serving-status', currentCluster],
+    queryKey: [MODEL_SERVING_QUERIES.status, currentCluster],
     queryFn: () =>
       apiClient.get<ModelServingStatus>(clusterPath(currentCluster, '/status')),
     enabled: !!currentCluster,
@@ -445,7 +446,7 @@ export interface LLMDStatus {
 export function useLLMDStatus() {
   const { currentCluster } = useCluster()
   return useQuery({
-    queryKey: ['model-serving-llmd', currentCluster],
+    queryKey: [MODEL_SERVING_QUERIES.llmd, currentCluster],
     queryFn: () =>
       apiClient.get<LLMDStatus>(clusterPath(currentCluster, '/llmd')),
     enabled: !!currentCluster,
@@ -473,7 +474,7 @@ export interface FluidStatus {
 export function useFluidStatus() {
   const { currentCluster } = useCluster()
   return useQuery({
-    queryKey: ['model-serving-fluid', currentCluster],
+    queryKey: [MODEL_SERVING_QUERIES.fluid, currentCluster],
     queryFn: () =>
       apiClient.get<FluidStatus>(clusterPath(currentCluster, '/fluid')),
     enabled: !!currentCluster,
@@ -490,7 +491,7 @@ export interface FluidDataset {
 export function useFluidDatasets() {
   const { currentCluster } = useCluster()
   return useQuery({
-    queryKey: ['model-serving-datasets', currentCluster],
+    queryKey: [MODEL_SERVING_QUERIES.datasets, currentCluster],
     queryFn: () =>
       apiClient.get<{ items: FluidDataset[] }>(
         clusterPath(currentCluster, '/datasets')
@@ -510,7 +511,7 @@ export function uninstallFluid(cluster: string) {
 export function useInferenceServices() {
   const { currentCluster } = useCluster()
   return useQuery({
-    queryKey: ['model-serving-services', currentCluster],
+    queryKey: [MODEL_SERVING_QUERIES.services, currentCluster],
     queryFn: () =>
       apiClient.get<{ items: InferenceService[] }>(
         clusterPath(currentCluster, '/services')
@@ -530,7 +531,7 @@ function servicePath(cluster: string | null, namespace: string, name: string) {
 export function useInferenceService(namespace: string, name: string) {
   const { currentCluster } = useCluster()
   return useQuery({
-    queryKey: ['model-serving-services', currentCluster, namespace, name],
+    queryKey: [MODEL_SERVING_QUERIES.services, currentCluster, namespace, name],
     queryFn: () =>
       apiClient.get<InferenceServiceDetail>(
         servicePath(currentCluster, namespace, name)
@@ -631,7 +632,7 @@ export function deleteInferenceService(
 export function useGPUNodes() {
   const { currentCluster } = useCluster()
   return useQuery({
-    queryKey: ['model-serving-gpus', currentCluster],
+    queryKey: [MODEL_SERVING_QUERIES.gpus, currentCluster],
     queryFn: () =>
       apiClient.get<{ items: GPUNode[] }>(clusterPath(currentCluster, '/gpus')),
     enabled: !!currentCluster,
@@ -648,7 +649,7 @@ export function setGPUNodeMode(cluster: string, node: string, mode: GPUMode) {
 export function useGPUComponents() {
   const { currentCluster } = useCluster()
   return useQuery({
-    queryKey: ['model-serving-gpu-components', currentCluster],
+    queryKey: [MODEL_SERVING_QUERIES.gpuComponents, currentCluster],
     queryFn: () =>
       apiClient.get<GPUComponents>(
         clusterPath(currentCluster, '/gpu-components')

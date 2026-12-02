@@ -39,7 +39,7 @@ function renderCard(props: Partial<Parameters<typeof AddonCard>[0]> = {}) {
       resourceName="Fluid"
       install={install}
       uninstall={vi.fn()}
-      invalidates={['model-serving-fluid', 'model-serving-status']}
+      changes="llmd"
       {...props}
     />
   )
@@ -57,7 +57,7 @@ describe('AddonCard', () => {
     await waitFor(() => expect(install).toHaveBeenCalledOnce())
     await waitFor(() =>
       expect(invalidateQueries.mock.calls).toEqual([
-        [{ queryKey: ['model-serving-fluid'] }],
+        [{ queryKey: ['model-serving-llmd'] }],
         [{ queryKey: ['model-serving-status'] }],
       ])
     )

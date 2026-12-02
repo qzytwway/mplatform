@@ -1,6 +1,5 @@
 import { useState, type FormEvent } from 'react'
 import { IconCopy } from '@tabler/icons-react'
-import { useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
@@ -11,6 +10,7 @@ import {
   upgradeGateway,
   type GatewayStatus,
 } from '@/lib/api/model-gateway'
+import { useRefreshAfter } from '@/lib/api/model-serving-refresh'
 import { translateError } from '@/lib/utils'
 import { useCluster } from '@/hooks/use-cluster'
 import { Badge } from '@/components/ui/badge'
@@ -24,7 +24,7 @@ import { ImageSourceNote } from '@/components/image-source-note'
 
 export function GatewayCard({ status }: { status: GatewayStatus }) {
   const { t } = useTranslation()
-  const queryClient = useQueryClient()
+  const refreshAfter = useRefreshAfter()
   const { currentCluster } = useCluster()
   const [nodeHost, setNodeHost] = useState('')
   const [nodePort, setNodePort] = useState('')
@@ -35,8 +35,7 @@ export function GatewayCard({ status }: { status: GatewayStatus }) {
   const [isSyncing, setIsSyncing] = useState(false)
   const [isUpgrading, setIsUpgrading] = useState(false)
 
-  const refreshStatus = () =>
-    queryClient.invalidateQueries({ queryKey: ['model-gateway'] })
+  const refreshStatus = () => refreshAfter('gateway')
 
   const handleInstall = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -81,8 +80,7 @@ export function GatewayCard({ status }: { status: GatewayStatus }) {
       toast.error(translateError(err, t))
     } finally {
       // A failed request can still leave the gateway upgraded.
-      await refreshStatus()
-      void queryClient.invalidateQueries({ queryKey: ['model-callers'] })
+      await refreshAfter('gatewayUpgrade')
       setIsUpgrading(false)
     }
   }

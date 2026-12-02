@@ -1,6 +1,5 @@
 import { useState } from 'react'
 import { IconCopy } from '@tabler/icons-react'
-import { useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
@@ -9,6 +8,7 @@ import {
   setInferenceServicePublished,
   type InferenceService,
 } from '@/lib/api/model-serving'
+import { useRefreshAfter } from '@/lib/api/model-serving-refresh'
 import { translateError } from '@/lib/utils'
 import { useCluster } from '@/hooks/use-cluster'
 import { Badge } from '@/components/ui/badge'
@@ -19,7 +19,7 @@ import { ConfirmDialog } from './confirm-dialog'
 
 export function ServicePublishCard({ service }: { service: InferenceService }) {
   const { t } = useTranslation()
-  const queryClient = useQueryClient()
+  const refreshAfter = useRefreshAfter()
   const { currentCluster } = useCluster()
   const { data: gatewayStatus } = useGatewayStatus()
   const [confirmingUnpublish, setConfirmingUnpublish] = useState(false)
@@ -45,10 +45,7 @@ export function ServicePublishCard({ service }: { service: InferenceService }) {
     } catch (err) {
       toast.error(translateError(err, t))
     } finally {
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ['model-serving-services'] }),
-        queryClient.invalidateQueries({ queryKey: ['model-gateway'] }),
-      ])
+      await refreshAfter('servicePublication')
       setIsPending(false)
     }
   }

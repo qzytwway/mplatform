@@ -1,5 +1,4 @@
 import { useState, type FormEvent } from 'react'
-import { useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
 import { toast } from 'sonner'
@@ -11,6 +10,7 @@ import {
   type ModelCaller,
 } from '@/lib/api/model-gateway'
 import { useServedModels } from '@/lib/api/model-serving'
+import { useRefreshAfter } from '@/lib/api/model-serving-refresh'
 import { MODEL_SERVING_PATHS } from '@/lib/model-serving-paths'
 import { translateError } from '@/lib/utils'
 import { useCluster } from '@/hooks/use-cluster'
@@ -34,7 +34,7 @@ interface CallerFormProps {
 
 export function CallerForm({ caller, onSaved }: CallerFormProps) {
   const { t } = useTranslation()
-  const queryClient = useQueryClient()
+  const refreshAfter = useRefreshAfter()
   const { currentCluster } = useCluster()
   const { data: registry } = useServedModels()
   const { data: gateway } = useGatewayStatus()
@@ -94,7 +94,7 @@ export function CallerForm({ caller, onSaved }: CallerFormProps) {
       toast.error(translateError(err, t))
     } finally {
       // The backend may have saved the change even when it reports an error.
-      void queryClient.invalidateQueries({ queryKey: ['model-callers'] })
+      void refreshAfter('caller')
       setIsSaving(false)
     }
   }

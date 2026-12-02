@@ -1,9 +1,12 @@
 import { useState, type ReactNode } from 'react'
-import { useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
 import type { GPUComponent } from '@/lib/api/model-serving'
+import {
+  useRefreshAfter,
+  type ModelServingChange,
+} from '@/lib/api/model-serving-refresh'
 import { translateError } from '@/lib/utils'
 import { useCluster } from '@/hooks/use-cluster'
 import { Badge } from '@/components/ui/badge'
@@ -25,8 +28,8 @@ interface AddonCardProps {
   resourceName: string
   install: () => Promise<unknown>
   uninstall: () => Promise<unknown>
-  // The queries to read again after either.
-  invalidates: string[]
+  // What either changes, which says what to read again.
+  changes: ModelServingChange
   // Said about the cluster before installing.
   note?: string
   // Why it cannot be installed, which also keeps it from being installed.
@@ -45,26 +48,21 @@ export function AddonCard({
   resourceName,
   install,
   uninstall,
-  invalidates,
+  changes,
   note,
   blocker,
   installDisabled = false,
   children,
 }: AddonCardProps) {
   const { t } = useTranslation()
-  const queryClient = useQueryClient()
+  const refreshAfter = useRefreshAfter()
   const { currentCluster } = useCluster()
   const [isInstalling, setIsInstalling] = useState(false)
   const [confirmingUninstall, setConfirmingUninstall] = useState(false)
   const [isUninstalling, setIsUninstalling] = useState(false)
   const title = t(`modelServing.${name}.title`)
 
-  const refresh = () =>
-    Promise.all(
-      invalidates.map((key) =>
-        queryClient.invalidateQueries({ queryKey: [key] })
-      )
-    )
+  const refresh = () => refreshAfter(changes)
 
   const handleInstall = async () => {
     setIsInstalling(true)

@@ -13,9 +13,6 @@ import { Checkbox } from '@/components/ui/checkbox'
 
 import { AddonCard } from './addon-card'
 
-// The GPUs page lists nodes by what the components make of them.
-const GPU_QUERIES = ['model-serving-gpu-components', 'model-serving-gpus']
-
 export function GPUComponentCards() {
   const { t } = useTranslation()
   const { currentCluster } = useCluster()
@@ -32,7 +29,7 @@ export function GPUComponentCards() {
         chart={components.gpuOperator.chart}
         version={components.gpuOperator.version}
         resourceName={components.gpuOperator.chart.name}
-        invalidates={GPU_QUERIES}
+        changes="gpuComponent"
         install={() => installGPUOperator(currentCluster, driverPreinstalled)}
         uninstall={() => uninstallGPUOperator(currentCluster)}
       >
@@ -63,7 +60,7 @@ export function GPUComponentCards() {
         chart={components.hami.chart}
         version={components.hami.version}
         resourceName={components.hami.chart.name}
-        invalidates={GPU_QUERIES}
+        changes="gpuComponent"
         install={() => installHAMi(currentCluster)}
         uninstall={() => uninstallHAMi(currentCluster)}
         blocker={

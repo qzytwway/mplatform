@@ -11,6 +11,7 @@ import {
   useInferenceService,
   useServiceOptions,
 } from '@/lib/api/model-serving'
+import { MODEL_SERVING_QUERIES } from '@/lib/api/model-serving-refresh'
 import { MODEL_SERVING_PATHS } from '@/lib/model-serving-paths'
 import { translateError } from '@/lib/utils'
 import { useCluster } from '@/hooks/use-cluster'
@@ -60,7 +61,7 @@ export function ServiceDetailPage() {
       toast.success(t('modelServing.services.messages.deleted'))
       navigate(MODEL_SERVING_PATHS.services)
       await queryClient.invalidateQueries({
-        queryKey: ['model-serving-services', currentCluster],
+        queryKey: [MODEL_SERVING_QUERIES.services, currentCluster],
         exact: true,
       })
     } catch (err) {

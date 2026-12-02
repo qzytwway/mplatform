@@ -25,7 +25,7 @@ export function LWSCard() {
       resourceName="LeaderWorkerSet"
       install={() => installLWS(currentCluster)}
       uninstall={() => uninstallLWS(currentCluster)}
-      invalidates={['model-serving-status']}
+      changes="lws"
       note={status.lws ? t('modelServing.lws.crdPresent') : undefined}
     />
   )
