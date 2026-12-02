@@ -39,6 +39,8 @@ const (
 	quotaAdminFailed
 	// notSynced: the change was saved, the gateway does not apply it yet.
 	notSynced
+	// missing: there is no gateway to remove, nothing was changed.
+	missing
 )
 
 // gatewayError is a failure the handlers answer with the status of its kind.
@@ -314,7 +316,7 @@ func (g clusterGateway) checkRoutesToPools(ctx context.Context, gateway *model.M
 		}
 	}
 	const upgradeFirst = "upgrade the gateway in this cluster first: it was installed before it could route to an InferencePool"
-	if gateway.QuotaAdminKey == "" {
+	if !holdsQuotas(gateway) {
 		return invalid(upgradeFirst)
 	}
 	rel, err := gatewayRelease.find(g.cs)

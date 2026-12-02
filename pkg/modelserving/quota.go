@@ -59,7 +59,7 @@ type quotaAdmin struct {
 // cannot hold quotas.
 func newQuotaAdmin(cs *cluster.ClientSet) (*quotaAdmin, error) {
 	gateway, err := loadGateway(cs.Name)
-	if errors.Is(err, gorm.ErrRecordNotFound) || (err == nil && gateway.QuotaAdminKey == "") {
+	if errors.Is(err, gorm.ErrRecordNotFound) || (err == nil && !holdsQuotas(gateway)) {
 		return nil, errQuotaUnavailable
 	} else if err != nil {
 		return nil, err

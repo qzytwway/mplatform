@@ -92,6 +92,8 @@ func gatewayStatus(err error) int {
 			return http.StatusBadGateway
 		case notSynced:
 			return http.StatusInternalServerError
+		case missing:
+			return http.StatusNotFound
 		}
 	}
 	switch {

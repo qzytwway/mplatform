@@ -9,14 +9,8 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/qzytwway/mplatform/pkg/cluster"
-	"github.com/qzytwway/mplatform/pkg/helmutil"
 	"github.com/qzytwway/mplatform/pkg/model"
-	"gorm.io/gorm"
 	releasecommon "helm.sh/helm/v4/pkg/release/common"
-	corev1 "k8s.io/api/core/v1"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/klog/v2"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 // gatewayUpgradeRequired reports whether the gateway's release lacks values
@@ -72,67 +66,8 @@ func (h *Handler) UpgradeGateway(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
-	gateway, err := loadGateway(cs.Name)
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "the gateway is not installed by this platform"})
-		return
-	} else if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-		return
-	}
-	loadedChart, err := helmutil.LoadLocalChart(gatewayChartName)
-	if errors.Is(err, helmutil.ErrLocalChartNotFound) {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-		return
-	}
-	ctx := c.Request.Context()
-	// Saving the gateway below fills in its password, so note this first.
-	hadRedisPassword := gateway.RedisPassword != ""
-	upgraded := *gateway
-	for _, secret := range []*model.SecretString{&upgraded.QuotaAdminKey, &upgraded.RedisPassword} {
-		if err == nil && *secret == "" {
-			var generated string
-			generated, err = newAPIKey()
-			*secret = model.SecretString(generated)
-		}
-	}
-	var values map[string]any
-	if err == nil {
-		values, err = gatewayReleaseValues(ctx, cs, &upgraded)
-	}
-	if errors.Is(err, errNoDefaultStorageClass) {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-		return
-	}
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-		return
-	}
-	cfg, err := newActionConfig(cs.K8sClient.Configuration, gatewayNamespace)
-	if err == nil {
-		err = helmutil.UpgradePlatformRelease(ctx, cfg, cs.Name, c.MustGet("user").(model.User).ID, gatewayReleaseName, loadedChart, values, helmutil.UpgradeReleaseOptions{
-			Namespace:   gatewayNamespace,
-			Timeout:     addonActionTimeout,
-			Description: "Upgraded by MPlatform model serving",
-		})
-	}
-	// The key marks the gateway as having Redis, so it is saved only now.
-	if err == nil {
-		err = model.DB.Model(gateway).Updates(map[string]any{"quota_admin_key": upgraded.QuotaAdminKey, "redis_password": upgraded.RedisPassword}).Error
-	}
-	// Redis only reads a new password when it starts, and the chart does not
-	// restart it.
-	if err == nil && !hadRedisPassword {
-		redis := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Namespace: gatewayNamespace, Name: redisService + "-0"}}
-		err = client.IgnoreNotFound(cs.K8sClient.Delete(ctx, redis))
-	}
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-		return
-	}
-	if err := syncNewGateway(ctx, cs); err != nil {
-		klog.Errorf("Failed to configure the upgraded model gateway in cluster %s: %v", cs.Name, err)
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "the gateway is upgraded, but configuring its plugins failed; resync the gateway: " + err.Error()})
+	if err := (clusterGateway{cs}).upgrade(c.Request.Context(), c.MustGet("user").(model.User).ID); err != nil {
+		writeGatewayError(c, err)
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"message": "gateway upgraded"})
