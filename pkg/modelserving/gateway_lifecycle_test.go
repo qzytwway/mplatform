@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/qzytwway/mplatform/pkg/cluster"
+	"github.com/qzytwway/mplatform/pkg/helmutil"
 	"github.com/qzytwway/mplatform/pkg/model"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -126,10 +127,10 @@ func TestInstallGatewayKeepsAGatewayItCouldNotConfigure(t *testing.T) {
 	assert.NotNil(t, helmRelease(t, gatewayNamespace, gatewayReleaseName))
 }
 
-// What a gateway whose release went in but could not be saved leaves today:
-// a release without a gateway, which neither route gets past. It is not
-// meant to stay so; this only shows the state.
-func TestInstallGatewayThatCannotBeSavedLeavesItsRelease(t *testing.T) {
+// A gateway that could not be saved takes its release back out, so the
+// install can be tried again: a release without a saved gateway is one
+// neither route gets past.
+func TestInstallGatewayThatCannotBeSavedRemovesItsRelease(t *testing.T) {
 	cs := setupGatewayLifecycle(t, interceptor.Funcs{})
 	require.NoError(t, model.DB.Callback().Create().Before("gorm:create").Register("gateways_down", func(db *gorm.DB) {
 		if db.Statement.Schema != nil && db.Statement.Schema.Name == "ModelGateway" {
@@ -141,16 +142,44 @@ func TestInstallGatewayThatCannotBeSavedLeavesItsRelease(t *testing.T) {
 
 	err := gateway.install(ctx, addonOperator, &installGatewayRequest{NodeHost: "10.0.0.1"})
 
-	require.ErrorContains(t, err, "database is down")
+	require.EqualError(t, err, "database is down")
 	assert.Equal(t, http.StatusInternalServerError, gatewayStatus(err))
 	assert.Zero(t, savedGateways(t))
-	assert.NotNil(t, helmRelease(t, gatewayNamespace, gatewayReleaseName))
+	assert.Nil(t, helmRelease(t, gatewayNamespace, gatewayReleaseName))
+	assert.Equal(t, []string{"install higress by 7", "delete higress by 7"}, releaseHistory(t))
 
 	require.NoError(t, model.DB.Callback().Create().Remove("gateways_down"))
-	again := gateway.install(ctx, addonOperator, &installGatewayRequest{NodeHost: "10.0.0.1"})
-	assert.Equal(t, http.StatusConflict, gatewayStatus(again), "%v", again)
-	gone := gateway.uninstall(ctx, addonOperator)
-	assert.Equal(t, http.StatusNotFound, gatewayStatus(gone), "%v", gone)
+	require.NoError(t, gateway.install(ctx, addonOperator, &installGatewayRequest{NodeHost: "10.0.0.1"}))
+	assert.EqualValues(t, 1, savedGateways(t))
+}
+
+// When the release cannot be taken back out either, the error says what is
+// left and how to remove it.
+func TestInstallGatewayThatCannotBeSavedNorRemoved(t *testing.T) {
+	cs := setupGatewayLifecycle(t, interceptor.Funcs{})
+	cfg, err := newActionConfig(nil, gatewayNamespace)
+	require.NoError(t, err)
+	require.NoError(t, model.DB.Callback().Create().Before("gorm:create").Register("gateways_down", func(db *gorm.DB) {
+		if db.Statement.Schema != nil && db.Statement.Schema.Name == "ModelGateway" {
+			// The cluster goes away between the install and its undoing.
+			cfg.KubeClient = &kubefake.FailingKubeClient{
+				PrintingKubeClient: kubefake.PrintingKubeClient{Out: io.Discard},
+				ConnectionError:    errors.New("cluster is unreachable"),
+			}
+			_ = db.AddError(errors.New("database is down"))
+		}
+	}))
+
+	err = clusterGateway{cs}.install(context.Background(), addonOperator, &installGatewayRequest{NodeHost: "10.0.0.1"})
+
+	require.ErrorContains(t, err, "database is down")
+	require.ErrorContains(t, err, "its release higress in namespace higress-system could not be removed either")
+	require.ErrorContains(t, err, "cluster is unreachable")
+	assert.Equal(t, http.StatusInternalServerError, gatewayStatus(err))
+	assert.Zero(t, savedGateways(t))
+	// The release is still there, as the error says.
+	cfg.KubeClient = &kubefake.PrintingKubeClient{Out: io.Discard}
+	assert.NotNil(t, helmRelease(t, gatewayNamespace, gatewayReleaseName))
 }
 
 func TestUninstallGateway(t *testing.T) {
@@ -198,6 +227,34 @@ func TestUninstallGateway(t *testing.T) {
 		assert.Equal(t, http.StatusInternalServerError, gatewayStatus(err))
 		assert.EqualValues(t, 1, savedGateways(t))
 	})
+	t.Run("removes a gateway whose release is already gone", func(t *testing.T) {
+		cs := setupGatewayLifecycle(t, interceptor.Funcs{})
+		require.NoError(t, model.DB.Create(&model.ModelGateway{ClusterName: "test", NodeHost: "10.0.0.1", NodePort: defaultGatewayPort}).Error)
+
+		require.NoError(t, clusterGateway{cs}.uninstall(ctx, addonOperator))
+
+		assert.Zero(t, savedGateways(t))
+		assert.Empty(t, releaseHistory(t), "there was no release to remove")
+	})
+	t.Run("keeps the gateway and its release when its plugins cannot be removed", func(t *testing.T) {
+		stuck := false
+		cs := setupGatewayLifecycle(t, interceptor.Funcs{Delete: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.DeleteOption) error {
+			if stuck && obj.GetObjectKind().GroupVersionKind().Kind == "WasmPlugin" {
+				return errors.New("plugins are stuck")
+			}
+			return c.Delete(ctx, obj, opts...)
+		}})
+		gateway := clusterGateway{cs}
+		require.NoError(t, gateway.install(ctx, addonOperator, &installGatewayRequest{NodeHost: "10.0.0.1"}))
+		stuck = true
+
+		err := gateway.uninstall(ctx, addonOperator)
+
+		require.ErrorContains(t, err, "plugins are stuck")
+		assert.Equal(t, http.StatusInternalServerError, gatewayStatus(err))
+		assert.NotNil(t, helmRelease(t, gatewayNamespace, gatewayReleaseName))
+		assert.EqualValues(t, 1, savedGateways(t))
+	})
 	t.Run("answers that there is none", func(t *testing.T) {
 		cs := setupGatewayLifecycle(t, interceptor.Funcs{})
 
@@ -222,6 +279,56 @@ func TestGatewayLifecycleRoutes(t *testing.T) {
 
 	code, body = callAddon(t, cs, http.MethodPost, route+"/sync", "", (*Handler).SyncGateway)
 	assertResponse(t, http.StatusOK, `{"message":"gateway synced"}`, code, body)
+}
+
+// An upgrade whose plugins could not be configured says it is upgraded: its
+// release and keys are in, and a resync finishes it.
+func TestUpgradeGatewayItCouldNotConfigure(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	cs := setupGatewayLifecycle(t, interceptor.Funcs{Create: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.CreateOption) error {
+		if obj.GetObjectKind().GroupVersionKind().Kind == "WasmPlugin" {
+			// The first sync is retried until the request ends.
+			cancel()
+			return errors.New("plugins are down")
+		}
+		return c.Create(ctx, obj, opts...)
+	}})
+	require.NoError(t, model.DB.Create(&model.ModelGateway{ClusterName: "test", NodeHost: "10.0.0.1", NodePort: defaultGatewayPort}).Error)
+	cfg, err := newActionConfig(nil, gatewayNamespace)
+	require.NoError(t, err)
+	require.NoError(t, helmutil.InstallPlatformRelease(ctx, cfg, "test", 1, addonChart(gatewayChartName, addonChartVersion, ""), nil,
+		helmutil.InstallReleaseOptions{ReleaseName: gatewayReleaseName, Namespace: gatewayNamespace}))
+
+	err = clusterGateway{cs}.upgrade(ctx, addonOperator)
+
+	require.ErrorContains(t, err, "the gateway is upgraded, but configuring its plugins failed; resync the gateway: ")
+	assert.Equal(t, http.StatusInternalServerError, gatewayStatus(err))
+	gateway, err := loadGateway("test")
+	require.NoError(t, err)
+	assert.NotEmpty(t, gateway.QuotaAdminKey)
+}
+
+// A database that cannot be read is not a cluster without a gateway: nothing
+// is installed or configured on the strength of it.
+func TestGatewayThatCannotBeRead(t *testing.T) {
+	cs := setupGatewayLifecycle(t, interceptor.Funcs{})
+	require.NoError(t, model.DB.Migrator().DropTable(&model.ModelGateway{}))
+	gateway := clusterGateway{cs}
+	ctx := context.Background()
+
+	for name, err := range map[string]error{
+		"install":   gateway.install(ctx, addonOperator, &installGatewayRequest{NodeHost: "10.0.0.1"}),
+		"upgrade":   gateway.upgrade(ctx, addonOperator),
+		"uninstall": gateway.uninstall(ctx, addonOperator),
+		"resync":    gateway.resync(ctx),
+	} {
+		require.Error(t, err, name)
+		assert.Equal(t, http.StatusInternalServerError, gatewayStatus(err), name)
+	}
+	assert.Nil(t, helmRelease(t, gatewayNamespace, gatewayReleaseName))
+	assert.Empty(t, releaseHistory(t), "nothing was released, not even to be taken back out")
+	assert.False(t, keyAuthApplied(t, cs))
 }
 
 func TestUpgradeGatewayWithoutItsChart(t *testing.T) {
