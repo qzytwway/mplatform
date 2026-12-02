@@ -195,6 +195,13 @@ func deleteGatewayObjects(ctx context.Context, cs *cluster.ClientSet) error {
 	return nil
 }
 
+// holdsQuotas reports whether a gateway has the Redis its quotas and rate
+// limits are kept in. Its quota administration key marks that: a gateway
+// installed before quotas existed gets one with the upgrade that adds Redis.
+func holdsQuotas(gateway *model.ModelGateway) bool {
+	return gateway.QuotaAdminKey != ""
+}
+
 func loadGateway(clusterName string) (*model.ModelGateway, error) {
 	var gateway model.ModelGateway
 	if err := model.DB.Where("cluster_name = ?", clusterName).First(&gateway).Error; err != nil {

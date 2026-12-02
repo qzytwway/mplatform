@@ -64,6 +64,7 @@ func TestInstallGateway(t *testing.T) {
 	assert.Equal(t, 30080, gateway.NodePort)
 	assert.Equal(t, "registry.example.com/higress", gateway.Hub)
 	assert.NotEmpty(t, gateway.QuotaAdminKey)
+	assert.NotEmpty(t, gateway.RedisPassword)
 	assert.NotEqual(t, gateway.QuotaAdminKey, gateway.RedisPassword)
 	rel := helmRelease(t, gatewayNamespace, gatewayReleaseName)
 	require.NotNil(t, rel)
@@ -205,6 +206,33 @@ func TestUninstallGateway(t *testing.T) {
 		require.EqualError(t, err, "the gateway is not installed by this platform")
 		assert.Equal(t, http.StatusNotFound, gatewayStatus(err))
 	})
+}
+
+// The routes answer what clusterGateway did: 201 for a new gateway, and a
+// resync that refuses a cluster without one.
+func TestGatewayLifecycleRoutes(t *testing.T) {
+	cs := setupGatewayLifecycle(t, interceptor.Funcs{})
+	const route = "/clusters/:cluster/gateway"
+
+	code, body := callAddon(t, cs, http.MethodPost, route+"/sync", "", (*Handler).SyncGateway)
+	assertResponse(t, http.StatusBadRequest, `{"error":"the gateway is not installed by this platform"}`, code, body)
+
+	code, body = callAddon(t, cs, http.MethodPost, route, `{"nodeHost":"10.0.0.1"}`, (*Handler).InstallGateway)
+	assertResponse(t, http.StatusCreated, `{"message":"gateway installed"}`, code, body)
+
+	code, body = callAddon(t, cs, http.MethodPost, route+"/sync", "", (*Handler).SyncGateway)
+	assertResponse(t, http.StatusOK, `{"message":"gateway synced"}`, code, body)
+}
+
+func TestUpgradeGatewayWithoutItsChart(t *testing.T) {
+	setupAddonDB(t)
+	useMemoryHelm(t)
+	require.NoError(t, model.DB.Create(&model.ModelGateway{ClusterName: "test", NodeHost: "10.0.0.1", NodePort: defaultGatewayPort}).Error)
+
+	err := clusterGateway{fakeClientSet(t)}.upgrade(context.Background(), addonOperator)
+
+	require.EqualError(t, err, "higress-core: chart is not in the local chart directory")
+	assert.Equal(t, http.StatusBadRequest, gatewayStatus(err))
 }
 
 func TestUpgradeGatewayThatIsNotInstalled(t *testing.T) {

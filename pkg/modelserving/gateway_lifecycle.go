@@ -19,17 +19,11 @@ import (
 // A cluster's Gateway is a Helm release, a saved gateway and the plugins the
 // platform configures it with. The saved gateway says whether the platform
 // installed it, so the methods here write it after its release is in and
-// delete it after its release is out: whatever fails in between leaves a
-// gateway that can be resynced or uninstalled.
+// delete it after its release is out. A saved gateway whose plugins or
+// release then fail can be resynced or uninstalled. A release whose gateway
+// could not be saved cannot: neither route gets past it.
 
 const gatewayNotInstalled = "the gateway is not installed by this platform"
-
-// holdsQuotas reports whether a gateway has the Redis its quotas and rate
-// limits are kept in. Its quota administration key marks that: a gateway
-// installed before quotas existed gets one with the upgrade that adds Redis.
-func holdsQuotas(gateway *model.ModelGateway) bool {
-	return gateway.QuotaAdminKey != ""
-}
 
 // releaseRefusal makes the error a release helper returned with a response
 // status a gatewayError of that kind. Other statuses are internal failures.
@@ -66,12 +60,8 @@ func (g clusterGateway) install(ctx context.Context, operator uint, req *install
 	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
 		return err
 	}
-	for _, secret := range []*model.SecretString{&gateway.QuotaAdminKey, &gateway.RedisPassword} {
-		generated, err := newAPIKey()
-		if err != nil {
-			return err
-		}
-		*secret = model.SecretString(generated)
+	if err := generateMissingKeys(&gateway); err != nil {
+		return err
 	}
 	if err := g.installRelease(ctx, operator, &gateway); err != nil {
 		return err
@@ -80,6 +70,22 @@ func (g clusterGateway) install(ctx context.Context, operator uint, req *install
 		return err
 	}
 	return g.configureNew(ctx, "installed")
+}
+
+// generateMissingKeys gives a gateway the quota administration key and the
+// Redis password it does not have yet, in that order.
+func generateMissingKeys(gateway *model.ModelGateway) error {
+	for _, secret := range []*model.SecretString{&gateway.QuotaAdminKey, &gateway.RedisPassword} {
+		if *secret != "" {
+			continue
+		}
+		generated, err := newAPIKey()
+		if err != nil {
+			return err
+		}
+		*secret = model.SecretString(generated)
+	}
+	return nil
 }
 
 func (g clusterGateway) installRelease(ctx context.Context, operator uint, gateway *model.ModelGateway) error {
@@ -125,15 +131,8 @@ func (g clusterGateway) upgrade(ctx context.Context, operator uint) error {
 	// Saving the gateway below fills in its password, so note this first.
 	hadRedisPassword := gateway.RedisPassword != ""
 	upgraded := *gateway
-	for _, secret := range []*model.SecretString{&upgraded.QuotaAdminKey, &upgraded.RedisPassword} {
-		if *secret != "" {
-			continue
-		}
-		generated, err := newAPIKey()
-		if err != nil {
-			return err
-		}
-		*secret = model.SecretString(generated)
+	if err := generateMissingKeys(&upgraded); err != nil {
+		return err
 	}
 	values, err := gatewayReleaseValues(ctx, g.cs, &upgraded)
 	if errors.Is(err, errNoDefaultStorageClass) {
@@ -158,15 +157,19 @@ func (g clusterGateway) upgrade(ctx context.Context, operator uint) error {
 	if err := model.DB.Model(gateway).Updates(keys).Error; err != nil {
 		return err
 	}
-	// Redis only reads a new password when it starts, and the chart does not
-	// restart it.
 	if !hadRedisPassword {
-		redis := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Namespace: gatewayNamespace, Name: redisService + "-0"}}
-		if err := client.IgnoreNotFound(g.cs.K8sClient.Delete(ctx, redis)); err != nil {
+		if err := g.restartRedis(ctx); err != nil {
 			return err
 		}
 	}
 	return g.configureNew(ctx, "upgraded")
+}
+
+// restartRedis has Redis read a password it was just given: it only reads
+// one when it starts, and the chart does not restart it.
+func (g clusterGateway) restartRedis(ctx context.Context) error {
+	redis := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Namespace: gatewayNamespace, Name: redisService + "-0"}}
+	return client.IgnoreNotFound(g.cs.K8sClient.Delete(ctx, redis))
 }
 
 // uninstall removes the gateway once it publishes nothing: its plugins, its

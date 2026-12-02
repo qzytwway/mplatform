@@ -15,7 +15,8 @@ import (
 	"k8s.io/klog/v2"
 )
 
-// clusterGateway changes who may call what through a cluster's Gateway: its Callers,
+// clusterGateway installs, upgrades and removes a cluster's Gateway (see
+// gateway_lifecycle.go) and changes who may call what through it: its Callers,
 // their quotas and the Inference Services it publishes. A change touches the
 // database, the cluster and the gateway's quota store, which share no
 // transaction, so each method keeps the order that fails safe:
@@ -33,13 +34,17 @@ type gatewayErrorKind int
 const (
 	// invalidRequest: the request breaks a rule, nothing was changed.
 	invalidRequest gatewayErrorKind = iota
-	// conflicting: the name or the Model is taken, nothing was changed.
+	// conflicting: what is there is in the way, such as a taken name or
+	// Model, a gateway already installed or one that still publishes;
+	// nothing was changed.
 	conflicting
 	// quotaAdminFailed: the gateway's quota administration failed.
 	quotaAdminFailed
 	// notSynced: the change was saved, the gateway does not apply it yet.
 	notSynced
-	// missing: there is no gateway to remove, nothing was changed.
+	// missing: there is nothing to remove, nothing was changed. Only an
+	// uninstall answers so; the other routes refuse a cluster without a
+	// gateway as invalidRequest, as they always have.
 	missing
 )
 
