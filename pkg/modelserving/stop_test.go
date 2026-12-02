@@ -93,6 +93,13 @@ func TestStopAndStartService(t *testing.T) {
 		require.Equal(t, http.StatusOK, code)
 		assert.True(t, service.Stopped)
 		assert.Equal(t, map[string][2]int32{rolePrefill: {0, 1}, roleDecode: {0, 3}}, engineReplicas(service))
+		existing, err := findService(context.Background(), cs, "default", "qwen-pd")
+		require.NoError(t, err)
+		for name, spec := range pdRoleSpecs(existing.workload) {
+			replicas, found, _ := unstructured.NestedInt64(spec, "replicas")
+			assert.True(t, found, name)
+			assert.Zero(t, replicas, name)
+		}
 
 		code, service = startService(t, cs, "qwen-pd")
 
