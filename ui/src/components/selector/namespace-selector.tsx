@@ -21,6 +21,8 @@ import {
 } from '@/components/ui/popover'
 
 interface NamespaceSelectorProps {
+  // The trigger's id, so a label can name it.
+  id?: string
   value?: string
   onChange: (namespace: string) => void
   showAll?: boolean
@@ -31,6 +33,7 @@ interface NamespaceSelectorProps {
 }
 
 export function NamespaceSelector({
+  id,
   value,
   onChange,
   showAll = false,
@@ -93,6 +96,7 @@ export function NamespaceSelector({
     <Popover open={open} onOpenChange={setOpen} modal={modal}>
       <PopoverTrigger asChild>
         <Button
+          id={id}
           variant="outline"
           role="combobox"
           aria-expanded={open}

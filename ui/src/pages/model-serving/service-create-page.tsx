@@ -28,7 +28,7 @@ export function ServiceCreatePage() {
       return (
         <p className="text-sm text-destructive">{translateError(error, t)}</p>
       )
-    return <Skeleton className="h-96 w-full max-w-4xl" />
+    return <Skeleton className="h-96 w-full" />
   }
 
   return (

@@ -9,7 +9,7 @@ import {
   changeGPUType,
   changeMode,
   changeModel,
-  isIncomplete,
+  incompleteReason,
   pdRolesNeedOneImage,
 } from './service-form-changes'
 
@@ -232,9 +232,13 @@ describe('what keeps the form from being submitted', () => {
   })
 
   it('is nothing once a Model and a namespace are chosen', () => {
-    expect(isIncomplete(complete(), VLLM_ENGINE)).toBe(false)
-    expect(isIncomplete(complete({ modelId: '' }), VLLM_ENGINE)).toBe(true)
-    expect(isIncomplete(complete({ namespace: '' }), VLLM_ENGINE)).toBe(true)
+    expect(incompleteReason(complete(), VLLM_ENGINE)).toBeUndefined()
+    expect(incompleteReason(complete({ modelId: '' }), VLLM_ENGINE)).toBe(
+      'modelServing.services.incomplete.model'
+    )
+    expect(incompleteReason(complete({ namespace: '' }), VLLM_ENGINE)).toBe(
+      'modelServing.services.incomplete.namespace'
+    )
   })
 
   it('is PD roles on different images with an Engine that needs one', () => {
@@ -251,7 +255,9 @@ describe('what keeps the form from being submitted', () => {
 
     expect(pdRolesNeedOneImage(pd, VLLM_ENGINE)).toBe(true)
     expect(pdRolesNeedOneImage(decodeOnly, VLLM_ENGINE)).toBe(true)
-    expect(isIncomplete(pd, VLLM_ENGINE)).toBe(true)
+    expect(incompleteReason(pd, VLLM_ENGINE)).toBe(
+      'modelServing.services.incomplete.roleImages'
+    )
     expect(pdRolesNeedOneImage(pd, SGLANG_ENGINE)).toBe(false)
     expect(pdRolesNeedOneImage(withPrefillImage(complete()), VLLM_ENGINE)).toBe(
       false

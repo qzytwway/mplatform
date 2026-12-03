@@ -50,7 +50,8 @@
       "update": "Update",
       "viewDiff": "View Diff",
       "viewError": "View Error",
-      "watch": "Watch"
+      "watch": "Watch",
+      "moreInfoAbout": "More info about {{field}}"
     },
     "fields": {
       "accessModes": "Access Modes",
@@ -2282,7 +2283,7 @@
       "title": "Inference Services",
       "create": "Create Inference Service",
       "createTitle": "Create inference service",
-      "createDescription": "Deploys a LeaderWorkerSet workload and a ClusterIP Service in the current cluster that serve an OpenAI-compatible API.",
+      "createDescription": "Serves a registered model on this cluster's GPUs as an OpenAI-compatible API. Nothing is created until you confirm the preview.",
       "resourceType": "Inference Service",
       "empty": "No inference services",
       "emptyHint": "Create an inference service to deploy a registered model in this cluster.",
@@ -2308,7 +2309,7 @@
         "pd": "Separate prefill and decode pods behind a router."
       },
       "modeBlockers": {
-        "pdNotInstalled": "DisaggregatedSet is not installed",
+        "pdNotInstalled": "PD add-on not installed",
         "chatOnly": "requires a chat model",
         "pdNeedsLLMD": "llm-d not installed"
       },
@@ -2460,7 +2461,35 @@
       "editPDWarning": "During the rollout, old and new prefill and decode pods serve side by side. vLLM cannot transfer KV between different versions, so requests may fail until the rollout finishes.",
       "editLockedHint": "Name, namespace, model, engine, mode and routing cannot be changed; create another service to change them.",
       "editReplicasHint": "Replicas are changed with Scale and are kept as they are.",
-      "notEditable": "This service was created before services could be edited; delete and recreate it to change it."
+      "notEditable": "This service was created before services could be edited; delete and recreate it to change it.",
+      "example": "e.g. {{value}}",
+      "nameFormat": "Lowercase letters, digits and hyphens, starting with a letter and not ending with a hyphen.",
+      "nameRequired": "Enter a name.",
+      "openModelRegistry": "Open the model registry",
+      "cpuHint": "CPU cores reserved for each pod, such as 8. Leave empty to reserve none.",
+      "memoryHint": "Memory reserved for each pod, such as 32Gi. Leave empty to reserve none.",
+      "notReserved": "Not reserved",
+      "routingFixed": "Requests are spread across the replicas by Service load balancing. {{reason}}",
+      "routingNeedsChat": "llm-d routing needs a chat model.",
+      "incomplete": {
+        "model": "Select a model to continue.",
+        "namespace": "Select a namespace to continue.",
+        "roleImages": "Prefill and decode must run the same image."
+      },
+      "gpuSummary": {
+        "total": "GPUs requested",
+        "vgpuTotal": "vGPUs requested",
+        "pods_one": "{{count}} pod",
+        "pods_other": "{{count}} pods",
+        "free": "Free on matching nodes",
+        "fits": "Fits (estimate)",
+        "noneFree": "No free GPUs: pods would stay Pending",
+        "partial": "Only {{placeable}} of {{pods}} pods fit: the rest stay Pending",
+        "unknown": "Could not read the GPU nodes",
+        "noneFit": "No node has room for a pod: it would stay Pending"
+      },
+      "routingMethod": "Routing method",
+      "nameTooLong": "At most {{max}} characters."
     },
     "models": {
       "title": "Model Registry",

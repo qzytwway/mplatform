@@ -145,6 +145,51 @@ describe('ServiceConfigForm when creating', () => {
     ).not.toHaveAttribute('aria-disabled', 'true')
   })
 
+  it('says why Create is disabled until a model is chosen', () => {
+    const create = screen.getByRole('button', {
+      name: 'common.actions.create',
+    })
+    const reason = screen.getByText('modelServing.services.incomplete.model')
+
+    expect(create).toBeDisabled()
+    expect(create).toHaveAttribute('aria-describedby', reason.id)
+
+    choose('modelServing.services.model', 'qwen (modelServing.modelTypes.chat)')
+    expect(create).toBeEnabled()
+    expect(create).not.toHaveAttribute('aria-describedby')
+    expect(
+      screen.queryByText('modelServing.services.incomplete.model')
+    ).not.toBeInTheDocument()
+  })
+
+  it('says why the browser rejected the name, until it is edited', () => {
+    const name = document.getElementById('inference-name') as HTMLInputElement
+    // jsdom does not check maxLength, so the browser's verdict is set here.
+    const reject = (validity: Partial<ValidityState>) => {
+      Object.defineProperty(name, 'validity', {
+        configurable: true,
+        value: { valueMissing: false, tooLong: false, ...validity },
+      })
+      fireEvent.invalid(name)
+    }
+
+    reject({ tooLong: true })
+    const error = screen.getByText('modelServing.services.nameTooLong')
+    expect(name).toHaveAttribute('aria-invalid', 'true')
+    expect(name).toHaveAttribute('aria-describedby', error.id)
+
+    reject({ valueMissing: true })
+    expect(
+      screen.getByText('modelServing.services.nameRequired')
+    ).toBeInTheDocument()
+
+    fireEvent.change(name, { target: { value: 'qwen' } })
+    expect(name).not.toHaveAttribute('aria-invalid')
+    expect(
+      screen.queryByText('modelServing.services.nameRequired')
+    ).not.toBeInTheDocument()
+  })
+
   it('follows the runtime in PD mode', () => {
     const prefillNodes = () =>
       document.getElementById('inference-prefill-group-size')

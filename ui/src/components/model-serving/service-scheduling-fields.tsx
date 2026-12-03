@@ -52,7 +52,9 @@ export function ServiceSchedulingFields({
           id="inference-node-selector"
           value={values.nodeSelector}
           onChange={(event) => update({ nodeSelector: event.target.value })}
-          placeholder="nvidia.com/gpu.product=NVIDIA-H100-80GB-HBM3"
+          placeholder={t('modelServing.services.example', {
+            value: 'nvidia.com/gpu.product=NVIDIA-H100-80GB-HBM3',
+          })}
           className="font-mono"
           rows={2}
         />
@@ -68,7 +70,9 @@ export function ServiceSchedulingFields({
           id="inference-tolerations"
           value={values.tolerations}
           onChange={(event) => update({ tolerations: event.target.value })}
-          placeholder="nvidia.com/gpu:NoSchedule"
+          placeholder={t('modelServing.services.example', {
+            value: 'nvidia.com/gpu:NoSchedule',
+          })}
           className="font-mono"
           rows={2}
         />

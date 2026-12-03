@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import type {
@@ -27,12 +28,15 @@ export function ServicePreviewDialog({
   onClose,
   onConfirm,
   isConfirming,
+  summary,
 }: {
   preview: InferenceServicePreview | null
   mode: DeploymentMode
   onClose: () => void
   onConfirm: () => void
   isConfirming: boolean
+  // What the service asks for, read before its arguments and YAML.
+  summary?: ReactNode
 }) {
   const { t } = useTranslation()
 
@@ -45,6 +49,7 @@ export function ServicePreviewDialog({
             {t('modelServing.services.preview.description')}
           </DialogDescription>
         </DialogHeader>
+        {preview && summary && <div className="border-y py-3">{summary}</div>}
         {preview && (
           <Tabs defaultValue="args" className="min-h-0 flex-1 gap-3">
             <TabsList>

@@ -46,7 +46,7 @@ function renderFields({
 }
 
 const routingSelect = () =>
-  screen.getByLabelText('modelServing.services.routing')
+  screen.getByLabelText('modelServing.services.routingMethod')
 
 // Opens the Radix Select from the keyboard, which jsdom supports.
 function openRouting() {

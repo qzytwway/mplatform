@@ -113,11 +113,15 @@ export function pdRolesNeedOneImage(
   )
 }
 
-export function isIncomplete(
+// Returns the i18n key of why the form cannot be submitted yet, shown next to
+// its disabled button.
+export function incompleteReason(
   values: ServiceFormValues,
   engine: Engine
-): boolean {
-  return (
-    !values.modelId || !values.namespace || pdRolesNeedOneImage(values, engine)
-  )
+): string | undefined {
+  if (!values.modelId) return 'modelServing.services.incomplete.model'
+  if (!values.namespace) return 'modelServing.services.incomplete.namespace'
+  if (pdRolesNeedOneImage(values, engine))
+    return 'modelServing.services.incomplete.roleImages'
+  return undefined
 }

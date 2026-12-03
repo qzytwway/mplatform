@@ -60,7 +60,7 @@ export function ServiceRoutingFields({
             `modelServing.services.routingHints.${routing === 'llm-d' ? 'llm-d' : 'default'}`
           )}
         >
-          {t('modelServing.services.routing')}
+          {t('modelServing.services.routingMethod')}
         </HintLabel>
         <Select
           value={routing}
