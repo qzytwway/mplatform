@@ -64,3 +64,6 @@ chart-packages/*
 
 # graphify knowledge graph output
 graphify-out/
+
+# impeccable design critique snapshots
+.impeccable/
