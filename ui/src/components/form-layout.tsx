@@ -69,7 +69,11 @@ export function HintLabel({
           <TooltipTrigger asChild>
             <button
               type="button"
-              aria-label={t('common.actions.moreInfo')}
+              aria-label={
+                typeof children === 'string'
+                  ? t('common.actions.moreInfoAbout', { field: children })
+                  : t('common.actions.moreInfo')
+              }
               className="text-muted-foreground hover:text-foreground"
             >
               <IconInfoCircle className="size-3.5" />

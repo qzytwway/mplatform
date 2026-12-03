@@ -50,7 +50,8 @@
       "update": "更新",
       "viewDiff": "查看差异",
       "viewError": "查看错误",
-      "watch": "监听"
+      "watch": "监听",
+      "moreInfoAbout": "{{field}}说明"
     },
     "fields": {
       "accessModes": "Access Modes",
@@ -2282,7 +2283,7 @@
       "title": "推理服务",
       "create": "创建推理服务",
       "createTitle": "创建推理服务",
-      "createDescription": "在当前集群中部署 LeaderWorkerSet 工作负载和 ClusterIP Service，提供 OpenAI 兼容接口。",
+      "createDescription": "把已登记的模型部署到当前集群的 GPU 上，对外提供 OpenAI 兼容接口。确认预览后才会真正创建。",
       "resourceType": "推理服务",
       "empty": "暂无推理服务",
       "emptyHint": "创建推理服务，将已登记的模型部署到当前集群。",
@@ -2308,7 +2309,7 @@
         "pd": "Prefill 和 Decode 分开部署，由路由统一对外。"
       },
       "modeBlockers": {
-        "pdNotInstalled": "未安装 DisaggregatedSet",
+        "pdNotInstalled": "未安装 PD 组件",
         "chatOnly": "需要对话模型",
         "pdNeedsLLMD": "未安装 llm-d"
       },
@@ -2460,7 +2461,34 @@
       "editPDWarning": "滚动更新期间，新旧版本的 Prefill 和 Decode 会同时提供服务。vLLM 不能在不同版本之间传输 KV，更新完成前请求可能失败。",
       "editLockedHint": "名称、命名空间、模型、推理引擎、部署模式和请求路由不能修改；需要改这些请新建服务。",
       "editReplicasHint": "副本数通过“伸缩”调整，修改时保持不变。",
-      "notEditable": "该服务创建于支持修改之前，不能修改；如需修改请删除后重建。"
+      "notEditable": "该服务创建于支持修改之前，不能修改；如需修改请删除后重建。",
+      "example": "例如 {{value}}",
+      "nameFormat": "小写字母、数字和连字符，以字母开头，不能以连字符结尾。",
+      "nameRequired": "请输入名称。",
+      "openModelRegistry": "前往模型仓库",
+      "cpuHint": "为每个 Pod 预留的 CPU 核数，例如 8。留空则不预留。",
+      "memoryHint": "为每个 Pod 预留的内存，例如 32Gi。留空则不预留。",
+      "notReserved": "不预留",
+      "routingFixed": "请求通过 Service 负载均衡分发到各副本。{{reason}}",
+      "routingNeedsChat": "llm-d 路由需要对话模型。",
+      "incomplete": {
+        "model": "请先选择模型。",
+        "namespace": "请先选择命名空间。",
+        "roleImages": "Prefill 与 Decode 必须使用相同镜像。"
+      },
+      "gpuSummary": {
+        "total": "申请 GPU",
+        "vgpuTotal": "申请 vGPU",
+        "pods_other": "共 {{count}} 个 Pod",
+        "free": "匹配节点空闲",
+        "fits": "放得下（估算）",
+        "noneFree": "没有空闲 GPU，Pod 会一直 Pending",
+        "partial": "只放得下 {{placeable}}/{{pods}} 个 Pod，其余会一直 Pending",
+        "unknown": "无法读取 GPU 节点",
+        "noneFit": "没有节点放得下一个 Pod，会一直 Pending"
+      },
+      "routingMethod": "路由方式",
+      "nameTooLong": "最多 {{max}} 个字符。"
     },
     "models": {
       "title": "模型仓库",

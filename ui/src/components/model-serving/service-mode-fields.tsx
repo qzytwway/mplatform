@@ -175,7 +175,7 @@ function PDFields({
             : t('modelServing.services.roleImagesDiffer')}
         </p>
       )}
-      <div className="grid grid-cols-2 gap-4">
+      <div className="grid gap-4 @3xl/service-form:grid-cols-2">
         {(['prefill', 'decode'] as const).map((role) => (
           <PDRoleFields
             key={role}
@@ -387,7 +387,9 @@ function PDRoleFields({
                 onChange={(event) =>
                   onChange({ nodeSelector: event.target.value })
                 }
-                placeholder="nvidia.com/gpu.product=NVIDIA-H100-80GB-HBM3"
+                placeholder={t('modelServing.services.example', {
+                  value: 'nvidia.com/gpu.product=NVIDIA-H100-80GB-HBM3',
+                })}
                 className="font-mono"
                 rows={2}
               />
