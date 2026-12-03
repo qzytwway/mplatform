@@ -19,7 +19,6 @@ import {
   type InferenceService,
 } from '@/lib/api/model-serving'
 import { cn } from '@/lib/utils'
-import { Badge } from '@/components/ui/badge'
 import { Skeleton } from '@/components/ui/skeleton'
 
 import type { ServiceHealth } from './service-health'
@@ -89,12 +88,14 @@ export function WorkbenchAttention({
       key: 'critical',
       label: text('critical'),
       className: 'text-destructive',
+      dot: 'bg-destructive',
       items: sorted.filter((item) => item.critical),
     },
     {
       key: 'warning',
       label: text('warning'),
       className: 'text-warning',
+      dot: 'bg-warning',
       items: sorted.filter((item) => !item.critical),
     },
   ].filter((group) => group.items.length > 0)
@@ -128,31 +129,51 @@ export function WorkbenchAttention({
 
   // The band takes the colour of the most severe item, so how bad things are
   // reads before any item does.
-  const tone = sorted.some((item) => item.critical)
+  const critical = sorted.some((item) => item.critical)
+  const tone = critical
     ? 'border-destructive/40 bg-destructive/10 dark:border-destructive/60 dark:bg-destructive/20'
     : sorted.length > 0
       ? 'border-warning/40 bg-warning/10 dark:border-warning/55 dark:bg-warning/15'
       : 'border-border'
 
+  // With nothing wrong the band is one confident line, not an empty box.
+  if (sorted.length === 0 && !pending)
+    return (
+      <section className="flex items-center gap-2 rounded-md border px-4 py-3">
+        <IconCircleCheckFilled className="size-4 shrink-0 text-success" />
+        <h2 className="text-sm font-medium">{text('allGood')}</h2>
+      </section>
+    )
+
   return (
     <section className={cn('rounded-md border', tone)}>
-      <header className="flex items-center gap-2 border-b border-inherit px-4 py-3">
-        <h2 className="text-sm font-semibold">{title}</h2>
+      <header className="flex items-baseline gap-3 border-b border-inherit px-4 py-3">
         {sorted.length > 0 && (
-          <Badge variant="secondary" className="tabular-nums">
+          <span
+            className={cn(
+              'font-mono text-2xl leading-none font-semibold tabular-nums',
+              critical ? 'text-destructive' : 'text-warning'
+            )}
+          >
             {sorted.length}
-          </Badge>
+          </span>
+        )}
+        <h2 className="text-base font-semibold">{title}</h2>
+        {!grouped && groups.length > 0 && (
+          <span className="ml-auto flex items-center gap-3 self-center text-xs font-medium tabular-nums">
+            {groups.map((group) => (
+              <span key={group.key} className="flex items-center gap-1.5">
+                <span className={cn('size-1.5 rounded-full', group.dot)} />
+                {group.label} {group.items.length}
+              </span>
+            ))}
+          </span>
         )}
       </header>
-      {sorted.length === 0 && pending ? (
+      {sorted.length === 0 ? (
         <div className="px-4 py-3">
           <Skeleton className="h-5 w-full" />
         </div>
-      ) : sorted.length === 0 ? (
-        <p className="flex items-center gap-2 px-4 py-3 text-sm text-muted-foreground">
-          <IconCircleCheckFilled className="size-4 shrink-0 text-success" />
-          {text('allGood')}
-        </p>
       ) : grouped ? (
         <div className="flex flex-col gap-1 p-2">
           {groups.map((group) => (
