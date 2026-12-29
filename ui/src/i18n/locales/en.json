@@ -2461,6 +2461,17 @@
       "editLockedHint": "Name, namespace, model, engine, mode and routing cannot be changed; create another service to change them.",
       "editReplicasHint": "Replicas are changed with Scale and are kept as they are.",
       "notEditable": "This service was created before services could be edited; delete and recreate it to change it.",
+      "copy": "Copy to new service",
+      "copiedFrom": "Copied from {{name}}. Give it a new name.",
+      "copyFailed": "{{name}} could not be copied, for the reason below.",
+      "startBlank": "Start blank",
+      "notCopyable": "This service was created before configurations were recorded, so it cannot be copied.",
+      "leave": {
+        "title": "Leave this page?",
+        "description": "What you filled in will not be kept.",
+        "stay": "Keep editing",
+        "confirm": "Leave"
+      },
       "example": "e.g. {{value}}",
       "nameFormat": "Lowercase letters, digits and hyphens, starting with a letter and not ending with a hyphen.",
       "openModelRegistry": "Open the model registry",

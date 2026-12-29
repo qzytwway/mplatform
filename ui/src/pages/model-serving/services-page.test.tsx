@@ -1,6 +1,6 @@
 /// <reference types="@testing-library/jest-dom" />
-import { render, screen } from '@testing-library/react'
-import { MemoryRouter } from 'react-router-dom'
+import { fireEvent, render, screen } from '@testing-library/react'
+import { MemoryRouter, useLocation } from 'react-router-dom'
 import { describe, expect, it, vi } from 'vitest'
 
 import { ServicesPage } from './services-page'
@@ -61,6 +61,11 @@ vi.mock('@/components/model-serving/llmd-card', () => ({
   LLMDCard: () => null,
 }))
 
+function CurrentURL() {
+  const { pathname, search } = useLocation()
+  return <output>{pathname + search}</output>
+}
+
 describe('ServicesPage', () => {
   it('lists the services that need attention first, each with its status', () => {
     render(
@@ -76,5 +81,29 @@ describe('ServicesPage', () => {
       expect.stringMatching(/status\.ok.*healthy/),
       expect.stringMatching(/status\.stopped.*parked/),
     ])
+  })
+
+  it('copies a service from its row', async () => {
+    render(
+      <MemoryRouter>
+        <ServicesPage />
+        <CurrentURL />
+      </MemoryRouter>
+    )
+
+    // The first row is the service that is down.
+    fireEvent.keyDown(
+      screen.getAllByRole('button', { name: 'common.fields.actions' })[0],
+      { key: 'Enter' }
+    )
+    fireEvent.click(
+      await screen.findByRole('menuitem', {
+        name: 'modelServing.services.copy',
+      })
+    )
+
+    expect(screen.getByRole('status')).toHaveTextContent(
+      '/model-serving/services/create?cluster=dev&namespace=default&from=down'
+    )
   })
 })

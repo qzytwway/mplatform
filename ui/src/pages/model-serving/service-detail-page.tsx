@@ -185,6 +185,30 @@ export function ServiceDetailPage() {
               {t('common.actions.edit')}
             </Button>
           </span>
+          <span
+            title={
+              service.editable
+                ? undefined
+                : t('modelServing.services.notCopyable')
+            }
+          >
+            <Button
+              variant="outline"
+              onClick={() =>
+                currentCluster &&
+                navigate(
+                  MODEL_SERVING_PATHS.serviceCopy(
+                    currentCluster,
+                    namespace,
+                    name
+                  )
+                )
+              }
+              disabled={!service.editable}
+            >
+              {t('modelServing.services.copy')}
+            </Button>
+          </span>
           <Button variant="outline" onClick={() => setConfirmingDelete(true)}>
             {t('common.actions.delete')}
           </Button>

@@ -2461,6 +2461,17 @@
       "editLockedHint": "名称、命名空间、模型、推理引擎、部署模式和请求路由不能修改；需要改这些请新建服务。",
       "editReplicasHint": "副本数通过“伸缩”调整，修改时保持不变。",
       "notEditable": "该服务创建于支持修改之前，不能修改；如需修改请删除后重建。",
+      "copy": "复制为新服务",
+      "copiedFrom": "从 {{name}} 复制，请填写新名称。",
+      "copyFailed": "无法从 {{name}} 复制，原因见下方。",
+      "startBlank": "从空白开始",
+      "notCopyable": "该服务创建较早，没有记录配置，无法复制。",
+      "leave": {
+        "title": "离开此页面？",
+        "description": "已填写的内容不会保留。",
+        "stay": "继续填写",
+        "confirm": "离开"
+      },
       "example": "例如 {{value}}",
       "nameFormat": "小写字母、数字和连字符，以字母开头，不能以连字符结尾。",
       "openModelRegistry": "前往模型仓库",

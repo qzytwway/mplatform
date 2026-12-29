@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import type { ReactNode, RefObject } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import type {
@@ -31,6 +31,7 @@ export function ServicePreviewDialog({
   isConfirming,
   failure,
   summary,
+  openedBy,
 }: {
   preview: InferenceServicePreview | null
   mode: DeploymentMode
@@ -41,12 +42,18 @@ export function ServicePreviewDialog({
   failure?: SubmitFailure
   // What the service asks for, read before its arguments and YAML.
   summary?: ReactNode
+  // Gets the focus back on closing. It is disabled while the preview renders,
+  // which loses the focus before the dialog opens.
+  openedBy: RefObject<HTMLButtonElement | null>
 }) {
   const { t } = useTranslation()
 
   return (
     <Dialog open={!!preview} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="flex h-[calc(100dvh-4rem)] w-[calc(100vw-4rem)] !max-w-[calc(100vw-4rem)] flex-col overflow-hidden">
+      <DialogContent
+        className="flex h-[calc(100dvh-4rem)] w-[calc(100vw-4rem)] !max-w-[calc(100vw-4rem)] flex-col overflow-hidden"
+        onCloseAutoFocus={() => openedBy.current?.focus()}
+      >
         <DialogHeader>
           <DialogTitle>{t('modelServing.services.preview.title')}</DialogTitle>
           <DialogDescription>

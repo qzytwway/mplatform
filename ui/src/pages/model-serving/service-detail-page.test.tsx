@@ -7,7 +7,7 @@ import {
   waitFor,
   within,
 } from '@testing-library/react'
-import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { setInferenceServiceRunning } from '@/lib/api/model-serving'
@@ -63,6 +63,11 @@ vi.mock('@/components/model-serving/service-publish-card', () => ({
   ServicePublishCard: () => null,
 }))
 
+function CurrentURL() {
+  const { pathname, search } = useLocation()
+  return <output>{pathname + search}</output>
+}
+
 function renderPage() {
   render(
     <QueryClientProvider client={new QueryClient()}>
@@ -72,6 +77,7 @@ function renderPage() {
             path="/services/:namespace/:name"
             element={<ServiceDetailPage />}
           />
+          <Route path="*" element={<CurrentURL />} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>
@@ -187,5 +193,32 @@ describe('ServiceDetailPage', () => {
     expect(
       screen.getByRole('button', { name: 'common.actions.scale' })
     ).toBeEnabled()
+  })
+
+  it('copies the service into a new one', () => {
+    mocks.service = service({})
+    renderPage()
+
+    fireEvent.click(
+      screen.getByRole('button', { name: 'modelServing.services.copy' })
+    )
+
+    expect(screen.getByRole('status')).toHaveTextContent(
+      '/model-serving/services/create?cluster=dev&namespace=default&from=qwen'
+    )
+  })
+
+  it('says why a service without a recorded configuration cannot be copied', () => {
+    mocks.service = service({ editable: false })
+    renderPage()
+
+    const copy = screen.getByRole('button', {
+      name: 'modelServing.services.copy',
+    })
+    expect(copy).toBeDisabled()
+    expect(copy.parentElement).toHaveAttribute(
+      'title',
+      'modelServing.services.notCopyable'
+    )
   })
 })

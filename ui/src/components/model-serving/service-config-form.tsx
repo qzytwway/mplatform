@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useRef, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
@@ -34,6 +34,7 @@ import { HintLabel } from '@/components/form-layout'
 import { ChoiceGroup } from './choice-group'
 import { DeploymentModePicture } from './deployment-mode-picture'
 import { CheckedInput } from './field-error'
+import { LeaveGuard } from './leave-guard'
 import {
   ANY_NODE,
   QUANTITY_PATTERN,
@@ -84,6 +85,11 @@ export function ServiceConfigForm({
   const { data: status } = useModelServingStatus()
   const { data: gpuComponents } = useGPUComponents()
   const [values, setValues] = useState(initial)
+  // What the form opened with, as initial may be read again meanwhile.
+  const [opened] = useState(initial)
+  const changedSinceOpened = JSON.stringify(values) !== JSON.stringify(opened)
+  const saved = useRef(false)
+  const submitButton = useRef<HTMLButtonElement>(null)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [isPreviewing, setIsPreviewing] = useState(false)
   const [preview, setPreview] = useState<InferenceServicePreview | null>(null)
@@ -150,6 +156,7 @@ export function ServiceConfigForm({
         await createInferenceService(currentCluster, request)
         toast.success(t('modelServing.services.messages.created'))
       }
+      saved.current = true
       await refreshAfter('inferenceService')
       navigate(detailPath)
     } catch (err) {
@@ -580,6 +587,7 @@ export function ServiceConfigForm({
               </p>
             )}
             <Button
+              ref={submitButton}
               type="submit"
               className="@4xl/service-layout:flex-1"
               disabled={isSubmitting || isPreviewing || !!blockedBy}
@@ -613,7 +621,9 @@ export function ServiceConfigForm({
         isConfirming={isSubmitting}
         failure={failure}
         summary={gpuSummary}
+        openedBy={submitButton}
       />
+      <LeaveGuard changed={changedSinceOpened} saved={saved} />
     </form>
   )
 }
