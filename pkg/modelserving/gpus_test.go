@@ -60,3 +60,27 @@ func TestListGPUNodesHandler(t *testing.T) {
 		{"name": "gpu-b", "product": "NVIDIA-L40S", "mode": "vgpu", "capacity": 40, "allocatable": 40, "allocated": 3, "ready": true}
 	]}`, recorder.Body.String())
 }
+
+func TestServicePodGPUs(t *testing.T) {
+	router := &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{Name: "router"},
+		Status:     corev1.PodStatus{Phase: corev1.PodRunning},
+	}
+	for name, test := range map[string]struct {
+		pod  *corev1.Pod
+		gpus int64
+		mode string
+	}{
+		"whole GPUs":  {gpuTestPod("a", "gpu-a", corev1.PodRunning, gpuResource, 4), 4, gpuModeWhole},
+		"vGPUs":       {gpuTestPod("b", "gpu-b", corev1.PodRunning, vgpuResource, 3), 3, gpuModeVGPU},
+		"unscheduled": {gpuTestPod("c", "", corev1.PodPending, gpuResource, 50), 50, gpuModeWhole},
+		"no GPUs":     {router, 0, ""},
+		"finished":    {gpuTestPod("d", "gpu-a", corev1.PodFailed, gpuResource, 4), 0, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			item := toServicePod(test.pod)
+			assert.Equal(t, test.gpus, item.GPUs)
+			assert.Equal(t, test.mode, item.GPUMode)
+		})
+	}
+}

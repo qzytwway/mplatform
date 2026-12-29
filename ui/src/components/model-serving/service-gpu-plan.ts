@@ -1,6 +1,11 @@
-import type { GPUMode, GPUNode } from '@/lib/api/model-serving'
+import type {
+  GPUMode,
+  GPUNode,
+  InferencePod,
+  InferenceServiceDetail,
+} from '@/lib/api/model-serving'
 
-import { ANY_NODE, type ServiceFormValues } from './service-form'
+import { ANY_NODE, parseLabels, type ServiceFormValues } from './service-form'
 
 // A set of pods that each ask for the same number of GPUs.
 interface PodGroup {
@@ -31,6 +36,8 @@ export interface GPUFit {
   fits: boolean
   // The most GPUs free on one node before any pod is placed.
   mostFree: number
+  // The most GPUs left on one node once the pods that fit are placed.
+  mostLeft: number
   // GPUs the largest pod without room needs, if any has none.
   unplacedNeed?: number
   // The nodes the pods may run on, in the order given.
@@ -146,8 +153,68 @@ export function gpuFit(
     placeable,
     fits: placeable === pods,
     mostFree,
+    mostLeft: Math.max(0, ...fits.map(freeOn)),
     unplacedNeed,
     nodes: fits,
+  }
+}
+
+// usesNodeLabels reports whether the pods only run on nodes with some labels,
+// which gpuFit does not check.
+export function usesNodeLabels({
+  mode,
+  modeValues,
+  scheduling,
+}: ServiceFormValues): boolean {
+  const selectors = [
+    scheduling.nodeSelector,
+    ...(mode === 'pd'
+      ? [modeValues.prefill.nodeSelector, modeValues.decode.nodeSelector]
+      : []),
+  ]
+  return selectors.some((item) => Object.keys(parseLabels(item)).length > 0)
+}
+
+// withoutServicePods gives the nodes back the GPUs an edited service's pods
+// hold, as its new pods take their place. The pods say what they hold, not the
+// service's settings, which differ while a rollout is stuck.
+export function withoutServicePods(
+  nodes: GPUNode[],
+  pods: Pick<InferencePod, 'node' | 'gpus' | 'gpuMode'>[]
+): GPUNode[] {
+  return nodes.map((node) => {
+    const own = pods
+      .filter((pod) => pod.node === node.name && pod.gpuMode === node.mode)
+      .reduce((sum, pod) => sum + (pod.gpus ?? 0), 0)
+    // The nodes and the pods are read apart, so they may differ for a moment.
+    return { ...node, allocated: Math.max(0, node.allocated - own) }
+  })
+}
+
+// withServiceReplicas gives the form the replicas a service has now, or starts
+// with while it is stopped: scaling may have changed them since it was opened.
+export function withServiceReplicas(
+  values: ServiceFormValues,
+  service: Pick<InferenceServiceDetail, 'roles' | 'stopped'>
+): ServiceFormValues {
+  const replicasOf = (name: string, opened: string) => {
+    const role = service.roles.find((item) => item.name === name)
+    const replicas = service.stopped ? role?.restoreReplicas : role?.replicas
+    return replicas === undefined ? opened : String(replicas)
+  }
+  const { modeValues } = values
+  const { prefill, decode } = modeValues
+  return {
+    ...values,
+    modeValues: {
+      ...modeValues,
+      replicas: replicasOf('default', modeValues.replicas),
+      prefill: {
+        ...prefill,
+        replicas: replicasOf('prefill', prefill.replicas),
+      },
+      decode: { ...decode, replicas: replicasOf('decode', decode.replicas) },
+    },
   }
 }
 

@@ -1,3 +1,4 @@
+import { VLLM_ENGINE } from '@/test/engines'
 import { describe, expect, it } from 'vitest'
 
 import type { GPUNode } from '@/lib/api/model-serving'
@@ -5,9 +6,16 @@ import type { GPUNode } from '@/lib/api/model-serving'
 import {
   ANY_NODE,
   DEFAULT_PD_ROLE,
+  defaultFormValues,
   type ServiceModeValues,
 } from './service-form'
-import { gpuFit, gpuPlan } from './service-gpu-plan'
+import {
+  gpuFit,
+  gpuPlan,
+  usesNodeLabels,
+  withoutServicePods,
+  withServiceReplicas,
+} from './service-gpu-plan'
 
 const modeValues = (patch: Partial<ServiceModeValues> = {}) => ({
   replicas: '2',
@@ -129,6 +137,7 @@ describe('gpuFit', () => {
     // One pod per node, and the third has no room.
     expect(single('3', '3')).toMatchObject({
       mostFree: 5,
+      mostLeft: 2,
       placeable: 2,
       unplacedNeed: 3,
     })
@@ -159,5 +168,111 @@ describe('gpuFit', () => {
       { name: 'b', product: '', allocatable: 8, allocated: 5, planned: 2 },
       { name: 'c', product: '', allocatable: 8, allocated: 7, planned: 0 },
     ])
+  })
+})
+
+describe('usesNodeLabels', () => {
+  it('looks at the labels the mode uses', () => {
+    const values = defaultFormValues(VLLM_ENGINE)
+    const decode = { ...DEFAULT_PD_ROLE, nodeSelector: 'pool=decode' }
+    const roles = { ...values, modeValues: { ...values.modeValues, decode } }
+    expect(usesNodeLabels(values)).toBe(false)
+    expect(usesNodeLabels(roles)).toBe(false)
+    expect(usesNodeLabels({ ...roles, mode: 'pd' })).toBe(true)
+    expect(
+      usesNodeLabels({
+        ...values,
+        scheduling: { ...values.scheduling, nodeSelector: 'a=b' },
+      })
+    ).toBe(true)
+  })
+})
+
+describe('withoutServicePods', () => {
+  const pod = (
+    name: string,
+    gpus: number,
+    gpuMode: 'whole' | 'vgpu' = 'whole'
+  ) => ({ node: name, gpus, gpuMode })
+  const fits = (gpuCount: string, nodes: GPUNode[], replicas = '1') =>
+    gpuFit(
+      {
+        ...base,
+        mode: 'single',
+        modeValues: modeValues({ replicas }),
+        gpuCount,
+      },
+      nodes
+    )?.fits
+
+  it('has room for a service that fills the node itself', () => {
+    const nodes = withoutServicePods([node('a', 0)], [pod('a', 8)])
+    expect(fits('8', nodes)).toBe(true)
+    expect(fits('4', nodes)).toBe(true)
+    expect(fits('50', nodes)).toBe(false)
+  })
+
+  it('gives back only what the service holds', () => {
+    const nodes = withoutServicePods([node('a', 0)], [pod('a', 2)])
+    expect(nodes[0].allocated).toBe(6)
+    expect(fits('4', nodes)).toBe(false)
+  })
+
+  it('goes by the pods while a rollout is stuck on too many GPUs', () => {
+    // One replica still holds 2, the other asks for 50 and has no node.
+    const nodes = withoutServicePods([node('a', 4)], [pod('a', 2), pod('', 50)])
+    expect(nodes[0].allocated).toBe(2)
+    expect(fits('2', nodes, '2')).toBe(true)
+    expect(fits('50', nodes, '2')).toBe(false)
+  })
+
+  it('gives whole GPUs back to whole GPU nodes only', () => {
+    const vgpuNode = node('a', 0, { mode: 'vgpu' })
+    expect(withoutServicePods([vgpuNode], [pod('a', 4)])[0].allocated).toBe(8)
+    expect(
+      withoutServicePods([vgpuNode], [pod('a', 4, 'vgpu')])[0].allocated
+    ).toBe(4)
+  })
+
+  it('changes nothing without pods, and never frees more than is held', () => {
+    expect(withoutServicePods([node('a', 3)], [])).toEqual([node('a', 3)])
+    expect(withoutServicePods([node('a', 7)], [pod('a', 4)])[0].allocated).toBe(
+      0
+    )
+  })
+})
+
+describe('withServiceReplicas', () => {
+  const role = (name: string, replicas: number, restoreReplicas?: number) => ({
+    name,
+    replicas,
+    readyReplicas: replicas,
+    ready: true,
+    restoreReplicas,
+  })
+  const values = defaultFormValues(VLLM_ENGINE)
+
+  it('takes the replicas of each role as scaled', () => {
+    expect(
+      withServiceReplicas(values, {
+        stopped: false,
+        roles: [role('default', 3), role('router', 1)],
+      }).modeValues.replicas
+    ).toBe('3')
+    const { prefill, decode } = withServiceReplicas(values, {
+      stopped: false,
+      roles: [role('prefill', 2), role('decode', 4)],
+    }).modeValues
+    expect([prefill.replicas, decode.replicas]).toEqual(['2', '4'])
+  })
+
+  it('takes what a stopped service starts with, if that is known', () => {
+    const stopped = (restore?: number) =>
+      withServiceReplicas(values, {
+        stopped: true,
+        roles: [role('default', 0, restore)],
+      }).modeValues.replicas
+    expect(stopped(5)).toBe('5')
+    expect(stopped()).toBe('1')
   })
 })

@@ -21,8 +21,12 @@ interface ServiceLaunchPanelProps {
   nodes: GPUNode[] | undefined
   // The GPU nodes could not be read, so free GPUs are unknown.
   failed?: boolean
-  // An edited service already holds its GPUs, so they are left out.
+  // The edited service could not be read, so what it holds is unknown.
+  serviceFailed?: boolean
+  // The nodes are given without what the edited service holds.
   editing?: boolean
+  // An edited service that is stopped needs its GPUs once it is started.
+  stopped?: boolean
   rows: { label: string; value: string }[]
   // The form's actions.
   children: ReactNode
@@ -35,7 +39,9 @@ export function ServiceLaunchPanel({
   values,
   nodes,
   failed = false,
+  serviceFailed = false,
   editing = false,
+  stopped = false,
   rows,
   children,
 }: ServiceLaunchPanelProps) {
@@ -47,38 +53,43 @@ export function ServiceLaunchPanel({
     <aside className="sticky bottom-0 z-10 rounded-2xl bg-sidebar @4xl/service-layout:top-[calc(var(--header-height)+1rem)] @4xl/service-layout:bottom-auto @4xl/service-layout:self-start dark:bg-sidebar-accent">
       {/* Dark in both themes, so everything inside takes the dark tokens. */}
       <div className="dark flex flex-wrap items-center justify-between gap-x-6 gap-y-3 px-6 py-4 text-foreground @4xl/service-layout:max-h-[calc(100dvh-var(--header-height)-3rem)] @4xl/service-layout:flex-col @4xl/service-layout:flex-nowrap @4xl/service-layout:items-stretch @4xl/service-layout:justify-start @4xl/service-layout:gap-6 @4xl/service-layout:py-6">
-        {!editing && (
-          <div className="min-w-0">
-            <p className="text-sm text-muted-foreground">
-              {values.gpuType === 'vgpu'
-                ? t('modelServing.services.gpuSummary.vgpuTotal')
-                : t('modelServing.services.gpuSummary.total')}
-            </p>
-            <p className="flex items-baseline gap-3">
-              <span className="font-mono text-3xl font-semibold tabular-nums @4xl/service-layout:text-6xl">
-                {plan ? plan.total : '—'}
+        <div className="min-w-0">
+          <p className="text-sm text-muted-foreground">
+            {values.gpuType === 'vgpu'
+              ? t('modelServing.services.gpuSummary.vgpuTotal')
+              : t('modelServing.services.gpuSummary.total')}
+          </p>
+          <p className="flex items-baseline gap-3">
+            <span className="font-mono text-3xl font-semibold tabular-nums @4xl/service-layout:text-6xl">
+              {plan ? plan.total : '—'}
+            </span>
+            {plan && (
+              <span className="text-sm text-muted-foreground">
+                {t('modelServing.services.gpuSummary.pods', {
+                  count: plan.pods,
+                })}
               </span>
-              {plan && (
-                <span className="text-sm text-muted-foreground">
-                  {t('modelServing.services.gpuSummary.pods', {
-                    count: plan.pods,
-                  })}
-                </span>
-              )}
+            )}
+          </p>
+          <p className="mt-1 text-sm" aria-live="polite">
+            <GPUFitNote
+              values={values}
+              plan={plan}
+              fit={fit}
+              failed={failed}
+              serviceFailed={serviceFailed}
+              editing={editing}
+            />
+          </p>
+          {stopped && (
+            <p className="mt-1 text-sm text-muted-foreground">
+              {t('modelServing.services.gpuSummary.whenStarted')}
             </p>
-            <p className="mt-1 text-sm" aria-live="polite">
-              <GPUFitNote
-                plan={plan}
-                fit={fit}
-                failed={failed}
-                vgpu={values.gpuType === 'vgpu'}
-              />
-            </p>
-          </div>
-        )}
+          )}
+        </div>
         <div className="hidden min-h-0 space-y-6 overflow-y-auto @4xl/service-layout:block">
-          {!editing && fit && fit.nodes.length > 0 && (
-            <NodeMap nodes={fit.nodes} />
+          {fit && fit.nodes.length > 0 && (
+            <NodeMap nodes={fit.nodes} editing={editing} />
           )}
           <dl className="space-y-2 text-sm">
             {rows.map(({ label, value }) => (
@@ -97,7 +108,13 @@ export function ServiceLaunchPanel({
   )
 }
 
-function NodeMap({ nodes }: { nodes: GPUNodeFit[] }) {
+function NodeMap({
+  nodes,
+  editing,
+}: {
+  nodes: GPUNodeFit[]
+  editing: boolean
+}) {
   const { t } = useTranslation()
   const shown = [...nodes]
     .sort((a, b) => b.planned - a.planned)
@@ -107,7 +124,7 @@ function NodeMap({ nodes }: { nodes: GPUNodeFit[] }) {
   return (
     <div className="space-y-4">
       {shown.map((node) => (
-        <NodeUse key={node.name} node={node} />
+        <NodeUse key={node.name} node={node} editing={editing} />
       ))}
       {hidden > 0 && (
         <p className="text-xs text-muted-foreground">
@@ -118,7 +135,7 @@ function NodeMap({ nodes }: { nodes: GPUNodeFit[] }) {
         <ul className="flex flex-wrap gap-x-4 gap-y-1">
           {(
             [
-              ['taken', TAKEN],
+              [editing ? 'takenByOthers' : 'taken', TAKEN],
               ['planned', PLANNED],
               ['available', FREE],
             ] as const
@@ -135,7 +152,7 @@ function NodeMap({ nodes }: { nodes: GPUNodeFit[] }) {
   )
 }
 
-function NodeUse({ node }: { node: GPUNodeFit }) {
+function NodeUse({ node, editing }: { node: GPUNodeFit; editing: boolean }) {
   const { t } = useTranslation()
   const { name, product, allocatable, planned } = node
   // More can be allocated than a node still offers, after a GPU failed.
@@ -146,12 +163,10 @@ function NodeUse({ node }: { node: GPUNodeFit }) {
     { key: 'planned', count: planned, color: PLANNED },
     { key: 'free', count: free, color: FREE },
   ]
-  const label = t('modelServing.services.gpuSummary.nodeUse', {
-    node: name,
-    allocated,
-    planned,
-    free,
-  })
+  const label = t(
+    `modelServing.services.gpuSummary.${editing ? 'nodeUseByOthers' : 'nodeUse'}`,
+    { node: name, allocated, planned, free }
+  )
 
   return (
     <div className="space-y-1.5">

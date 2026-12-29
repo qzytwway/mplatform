@@ -5,6 +5,7 @@ import { Link, useParams } from 'react-router-dom'
 
 import {
   getInferenceServiceRequest,
+  useInferenceService,
   useServiceOptions,
 } from '@/lib/api/model-serving'
 import { MODEL_SERVING_PATHS } from '@/lib/model-serving-paths'
@@ -34,6 +35,11 @@ export function ServiceEditPage() {
     gcTime: 0,
     retry: false,
   })
+  // What the service holds and whether it runs, which saving it affects.
+  const { data: service, isError: serviceFailed } = useInferenceService(
+    namespace,
+    name
+  )
   const { data: options, error: optionsError } = useServiceOptions()
   const engine = options?.engines.find((item) => item.name === data?.runtime)
 
@@ -44,6 +50,9 @@ export function ServiceEditPage() {
           initial={formValuesFromRequest(data, engine)}
           options={options}
           editing
+          service={service}
+          // What was read before still tells more than nothing.
+          serviceFailed={serviceFailed && !service}
         />
       )
     const failure = error ?? optionsError

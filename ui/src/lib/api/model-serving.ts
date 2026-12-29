@@ -107,6 +107,10 @@ export interface InferencePod {
   ready: boolean
   restarts: number
   createdAt: string
+  // The whole GPUs or vGPUs, following gpuMode, the pod holds or waits for.
+  // Unset on pods that request none and on finished ones.
+  gpus?: number
+  gpuMode?: GPUMode
 }
 
 export interface InferenceServiceDetail extends InferenceService {

@@ -1,7 +1,14 @@
 /// <reference types="@testing-library/jest-dom" />
 import type { ReactNode } from 'react'
 import { SERVICE_OPTIONS, SGLANG_ENGINE, VLLM_ENGINE } from '@/test/engines'
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
 import { createMemoryRouter, RouterProvider } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -92,6 +99,7 @@ function renderForm(form: ReactNode) {
   )
   render(<RouterProvider router={router} />)
 }
+const CONFIRM = 'modelServing.services.editConfirm.confirm'
 const leave = () => act(() => router.navigate('/elsewhere'))
 const path = () => router.state.location.pathname
 const leaveDialog = () =>
@@ -505,9 +513,46 @@ describe('ServiceConfigForm when editing', () => {
   it('keeps why saving failed next to the button', async () => {
     updateInferenceService.mockRejectedValueOnce(new Error('conflict'))
     fireEvent.click(button('common.actions.save'))
+    const dialog = screen.getByRole('dialog')
+    fireEvent.click(button(CONFIRM))
 
     expect(await screen.findByText('conflict')).toBeVisible()
+    expect(dialog).toContainElement(failure('save'))
+
+    fireEvent.click(button('modelServing.services.preview.back'))
+    await waitFor(() => expect(dialog).not.toBeInTheDocument())
     expect(failure('save')).toBeVisible()
+  })
+
+  it('saves nothing until the edit is confirmed, and keeps it on going back', async () => {
+    fireEvent.change(imageInput()!, { target: { value: 'my/sglang:next' } })
+    fireEvent.click(button('common.actions.save'))
+    const dialog = screen.getByRole('dialog')
+    expect(within(dialog).getByText('my/sglang:next')).toBeVisible()
+    expect(updateInferenceService).not.toHaveBeenCalled()
+
+    fireEvent.click(button('modelServing.services.preview.back'))
+    await waitFor(() => expect(dialog).not.toBeInTheDocument())
+    expect(updateInferenceService).not.toHaveBeenCalled()
+    expect(imageInput()).toHaveValue('my/sglang:next')
+    await waitFor(() => expect(button('common.actions.save')).toHaveFocus())
+  })
+
+  it('checks the fields before it asks to confirm', () => {
+    fireEvent.change(imageInput()!, { target: { value: '' } })
+    fireEvent.click(button('common.actions.save'))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(imageInput()).toHaveFocus()
+  })
+
+  it('asks before leaving over the open dialog', async () => {
+    fireEvent.change(imageInput()!, { target: { value: 'my/sglang:next' } })
+    fireEvent.click(button('common.actions.save'))
+    await leave()
+    expect(leaveDialog()).toBeVisible()
+    fireEvent.click(button('modelServing.services.leave.stay'))
+    await waitFor(() => expect(leaveDialog()).not.toBeInTheDocument())
+    expect(button(CONFIRM)).toBeVisible()
   })
 
   it('saves the edited request under the service name', async () => {
@@ -518,7 +563,8 @@ describe('ServiceConfigForm when editing', () => {
       target: { value: 'nvidia.com/gpu:NoSchedule' },
     })
 
-    fireEvent.click(screen.getByRole('button', { name: 'common.actions.save' }))
+    fireEvent.click(button('common.actions.save'))
+    fireEvent.click(button(CONFIRM))
 
     await waitFor(() => expect(updateInferenceService).toHaveBeenCalledOnce())
     const [cluster, namespace, name, request] =
