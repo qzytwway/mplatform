@@ -2752,16 +2752,12 @@
     },
     "workbench": {
       "title": "Workbench",
-      "servicesReady": "Inference services ready",
-      "allReady": "All ready",
-      "notReady": "{{count}} not ready",
       "gpuAllocated": "GPUs allocated",
-      "gpuIdle": "{{percent}}% allocated · {{count}} idle",
+      "gpuIdle": "Idle {{count}}",
       "vgpuAllocated": "vGPU {{allocated}} / {{capacity}}",
-      "vgpuOnly": "vGPU · {{percent}}% allocated",
+      "vgpuOnly": "vGPUs allocated",
       "noGPUs": "No GPU nodes",
       "tokens": "Tokens",
-      "tokensDetail": "Input {{input}} · Output {{output}}",
       "requests": "Requests",
       "avgDuration": "Avg. duration {{value}}",
       "ttft": "P95 time to first token",
@@ -2774,27 +2770,19 @@
       "callerLimitsHint": "Tokens in the last minute against the limit",
       "nearLimit": "Near limit",
       "disabled": "Disabled",
-      "viewGateway": "Gateway",
+      "viewGateway": "View gateway",
       "tokensPerSecond": "Tokens/s",
       "firstToken": "P95 first token",
       "runningQueued": "Running / queued",
       "kvCache": "KV cache",
-      "layout": "Layout",
-      "layouts": {
-        "issues": "Issues first",
-        "overview": "Overview"
-      },
       "status": {
         "notReady": "Not ready",
         "attention": "Needs attention",
         "ok": "OK",
         "stopped": "Stopped"
       },
-      "servicesSummary": "Total {{total}} · not ready {{notReady}} · needs attention {{attention}}, listed first",
+      "servicesSummary": "Total {{total}} · ready {{ready}} · not ready {{notReady}} · needs attention {{attention}}, listed first",
       "gpuNodes": "GPU nodes",
-      "usageSection": "Usage and callers",
-      "usageSectionHint": "Token trend · tokens by model · caller rate limits",
-      "callersNearLimit": "Callers near limit: {{count}}",
       "attention": {
         "title": "Needs attention",
         "allGood": "Nothing needs attention",
@@ -2813,10 +2801,13 @@
         "checkFailed": "{{name}} could not be loaded, so the related checks did not run",
         "critical": "Critical",
         "warning": "Warning",
-        "viewService": "View inference service",
-        "editLimit": "Edit limit",
-        "viewAlerts": "View alerts"
-      }
+        "showAll": "Show all {{count}}",
+        "showLess": "Show less"
+      },
+      "gpuIdleUnavailable": "Idle {{count}}, of which {{unavailable}} unavailable",
+      "gpuNodeUse": "{{node}}: {{allocated}} in use, {{free}} free, {{unavailable}} unavailable",
+      "viewGPUs": "View GPUs",
+      "usageChart": "Input and output tokens over time"
     },
     "llmd": {
       "title": "llm-d",

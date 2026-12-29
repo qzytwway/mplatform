@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import {
   IconAlertCircleFilled,
   IconAlertTriangle,
@@ -19,6 +20,7 @@ import {
   type InferenceService,
 } from '@/lib/api/model-serving'
 import { cn } from '@/lib/utils'
+import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 
 import type { ServiceHealth } from './service-health'
@@ -27,6 +29,8 @@ import {
   type AttentionItem,
   type AttentionSource,
 } from './workbench-attention-items'
+
+const COLLAPSED_ITEMS = 6
 
 interface WorkbenchAttentionProps {
   services: InferenceService[]
@@ -38,9 +42,6 @@ interface WorkbenchAttentionProps {
   loading: boolean
   // What of the above failed to load, so its checks did not run.
   failedSources: AttentionSource[]
-  // Lists the critical items and the warnings apart, each with what its link
-  // lets the user do.
-  grouped?: boolean
 }
 
 // Shows what is wrong with model serving right now.
@@ -52,15 +53,13 @@ export function WorkbenchAttention({
   nearLimitCallers,
   loading,
   failedSources,
-  grouped = false,
 }: WorkbenchAttentionProps) {
   const { t } = useTranslation()
+  const [expanded, setExpanded] = useState(false)
   const { data: status } = useModelServingStatus()
   const { data: gateway, isLoading: gatewayLoading } = useGatewayStatus()
   const { data: quotas } = useCallerQuotas()
   const alerts = useAlertRules()
-
-  const title = t('modelServing.workbench.attention.title')
 
   const text = (key: string, values?: Record<string, unknown>) =>
     t(`modelServing.workbench.attention.${key}`, values)
@@ -83,115 +82,92 @@ export function WorkbenchAttention({
   )
   const pending = loading || gatewayLoading || alerts.isLoading
 
-  const groups = [
-    {
-      key: 'critical',
-      label: text('critical'),
-      className: 'text-destructive',
-      dot: 'bg-destructive',
-      items: sorted.filter((item) => item.critical),
-    },
-    {
-      key: 'warning',
-      label: text('warning'),
-      className: 'text-warning',
-      dot: 'bg-warning',
-      items: sorted.filter((item) => !item.critical),
-    },
-  ].filter((group) => group.items.length > 0)
-
-  const renderItem = (item: AttentionItem) => (
-    <li key={item.key} className="min-w-0">
-      <Link
-        to={item.to}
-        className="flex items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-background/60"
-      >
-        {item.critical ? (
-          <IconAlertCircleFilled className="size-4 shrink-0 text-destructive" />
-        ) : (
-          <IconAlertTriangle className="size-4 shrink-0 text-warning" />
-        )}
-        <span className="truncate">{item.text}</span>
-        {grouped && (
-          <span className="ml-auto shrink-0 text-xs text-muted-foreground">
-            {item.action}
-          </span>
-        )}
-        <IconChevronRight
-          className={cn(
-            'size-4 shrink-0 text-muted-foreground',
-            !grouped && 'ml-auto'
-          )}
-        />
-      </Link>
-    </li>
-  )
-
   // The band takes the colour of the most severe item, so how bad things are
   // reads before any item does.
-  const critical = sorted.some((item) => item.critical)
-  const tone = critical
-    ? 'border-destructive/40 bg-destructive/10 dark:border-destructive/60 dark:bg-destructive/20'
-    : sorted.length > 0
-      ? 'border-warning/40 bg-warning/10 dark:border-warning/55 dark:bg-warning/15'
-      : 'border-border'
+  const criticalCount = sorted.filter((item) => item.critical).length
+  const tone =
+    criticalCount > 0
+      ? 'bg-[color-mix(in_oklab,var(--destructive)_10%,var(--card))] dark:bg-[color-mix(in_oklab,var(--destructive)_20%,var(--card))]'
+      : sorted.length > 0
+        ? 'bg-[color-mix(in_oklab,var(--warning)_10%,var(--card))] dark:bg-[color-mix(in_oklab,var(--warning)_15%,var(--card))]'
+        : 'bg-card'
 
   // With nothing wrong the band is one confident line, not an empty box.
   if (sorted.length === 0 && !pending)
     return (
-      <section className="flex items-center gap-2 rounded-md border px-4 py-3">
+      <section className="flex items-center gap-2 rounded-2xl bg-card px-6 py-4">
         <IconCircleCheckFilled className="size-4 shrink-0 text-success" />
         <h2 className="text-sm font-medium">{text('allGood')}</h2>
       </section>
     )
 
+  const shown = expanded ? sorted : sorted.slice(0, COLLAPSED_ITEMS)
+
   return (
-    <section className={cn('rounded-md border', tone)}>
-      <header className="flex items-baseline gap-3 border-b border-inherit px-4 py-3">
+    <section className={cn('flex flex-col gap-3 rounded-2xl p-6', tone)}>
+      <header className="flex flex-wrap items-center gap-x-3 gap-y-2">
         {sorted.length > 0 && (
           <span
             className={cn(
-              'font-mono text-2xl leading-none font-semibold tabular-nums',
-              critical ? 'text-destructive' : 'text-warning'
+              'font-mono text-3xl leading-none font-semibold tabular-nums',
+              criticalCount > 0 ? 'text-destructive' : 'text-warning'
             )}
           >
             {sorted.length}
           </span>
         )}
-        <h2 className="text-base font-semibold">{title}</h2>
-        {!grouped && groups.length > 0 && (
-          <span className="ml-auto flex items-center gap-3 self-center text-xs font-medium tabular-nums">
-            {groups.map((group) => (
-              <span key={group.key} className="flex items-center gap-1.5">
-                <span className={cn('size-1.5 rounded-full', group.dot)} />
-                {group.label} {group.items.length}
-              </span>
-            ))}
-          </span>
+        <h2 className="text-base font-semibold">{text('title')}</h2>
+        {sorted.length > COLLAPSED_ITEMS && (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="ml-auto bg-background/60 hover:bg-background"
+            aria-expanded={expanded}
+            onClick={() => setExpanded(!expanded)}
+          >
+            {expanded
+              ? text('showLess')
+              : text('showAll', { count: sorted.length })}
+          </Button>
         )}
       </header>
       {sorted.length === 0 ? (
-        <div className="px-4 py-3">
-          <Skeleton className="h-5 w-full" />
-        </div>
-      ) : grouped ? (
-        <div className="flex flex-col gap-1 p-2">
-          {groups.map((group) => (
-            <div key={group.key}>
-              <h3
-                className={`px-2 pt-1 pb-0.5 text-xs font-medium tabular-nums ${group.className}`}
-              >
-                {group.label} {group.items.length}
-              </h3>
-              <ul className="flex flex-col">{group.items.map(renderItem)}</ul>
-            </div>
-          ))}
-        </div>
+        <Skeleton className="h-5 w-full" />
       ) : (
-        <ul className="grid grid-cols-1 gap-x-6 p-2 @5xl/main:grid-cols-2">
-          {sorted.map(renderItem)}
+        <ul className="-mx-2 grid grid-cols-1 gap-x-6 @3xl/main:grid-cols-2 @5xl/main:grid-cols-3">
+          {shown.map((item) => (
+            <AttentionLink key={item.key} item={item} />
+          ))}
         </ul>
       )}
     </section>
+  )
+}
+
+function AttentionLink({ item }: { item: AttentionItem }) {
+  const { t } = useTranslation()
+  const Icon = item.critical ? IconAlertCircleFilled : IconAlertTriangle
+  return (
+    <li className="min-w-0">
+      <Link
+        to={item.to}
+        className="flex items-start gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-background/60"
+      >
+        <Icon
+          className={cn(
+            'mt-0.5 size-4 shrink-0',
+            item.critical ? 'text-destructive' : 'text-warning'
+          )}
+          aria-label={t(
+            `modelServing.workbench.attention.${item.critical ? 'critical' : 'warning'}`
+          )}
+        />
+        <span className="min-w-0 break-words">{item.text}</span>
+        <IconChevronRight
+          className="mt-0.5 ml-auto size-4 shrink-0 text-muted-foreground"
+          aria-hidden
+        />
+      </Link>
+    </li>
   )
 }

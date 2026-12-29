@@ -4,13 +4,12 @@ import { useTranslation } from 'react-i18next'
 import type { GPUNode } from '@/lib/api/model-serving'
 import { cn } from '@/lib/utils'
 
+import { GPUCells } from './gpu-cells'
 import type { ServiceFormValues } from './service-form'
 import { gpuFit, gpuPlan, type GPUNodeFit } from './service-gpu-plan'
 import { GPUFitNote } from './service-gpu-summary'
 
 const MAX_NODES = 4
-// A node with more GPUs than this, as vGPU nodes have, is drawn as one bar.
-const MAX_CELLS = 16
 
 const TAKEN = 'bg-foreground/40'
 const PLANNED = 'bg-sidebar-ring'
@@ -162,28 +161,7 @@ function NodeUse({ node }: { node: GPUNodeFit }) {
           {allocated + planned} / {allocatable}
         </p>
       </div>
-      {allocatable > MAX_CELLS ? (
-        <div role="img" aria-label={label} className="flex h-3 gap-0.5">
-          {parts.map(({ key, count, color }) => (
-            <span
-              key={key}
-              className={cn('rounded-sm', color, count === 0 && 'hidden')}
-              style={{ flexGrow: count }}
-            />
-          ))}
-        </div>
-      ) : (
-        <div role="img" aria-label={label} className="flex flex-wrap gap-1.5">
-          {parts.flatMap(({ key, count, color }) =>
-            Array.from({ length: count }, (_, index) => (
-              <span
-                key={`${key}-${index}`}
-                className={cn('size-6 rounded-md', color)}
-              />
-            ))
-          )}
-        </div>
-      )}
+      <GPUCells parts={parts} label={label} />
     </div>
   )
 }

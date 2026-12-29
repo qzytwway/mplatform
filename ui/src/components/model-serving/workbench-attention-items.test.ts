@@ -74,7 +74,6 @@ describe('attentionItems', () => {
         critical: true,
         text: 'modelServing.workbench.attention.serviceNotReady {"name":"qwen","ready":1,"replicas":2}',
         to: '/model-serving/services/ai/qwen',
-        action: 'modelServing.workbench.attention.viewService',
       },
     ])
   })
@@ -221,7 +220,6 @@ describe('attentionItems', () => {
         critical: false,
         text: 'modelServing.workbench.attention.callerNearLimit {"name":"app"}',
         to: '/model-serving/gateway/callers/7/edit',
-        action: 'modelServing.workbench.attention.editLimit',
       },
     ])
   })
@@ -255,7 +253,6 @@ describe('attentionItems', () => {
         critical: true,
         text: 'modelServing.workbench.attention.firingAlerts {"count":2}',
         to: '/observability/alerts',
-        action: 'modelServing.workbench.attention.viewAlerts',
       },
     ])
   })
@@ -272,7 +269,6 @@ describe('attentionItems', () => {
         critical: false,
         text: 'modelServing.workbench.attention.checkFailed {"name":"GPUs"}',
         to: '/model-serving/gpus',
-        action: 'GPUs',
       },
     ])
   })
@@ -285,7 +281,6 @@ describe('attentionItems', () => {
         critical: false,
         text: 'modelServing.workbench.attention.checkFailed {"name":"nav.alerts"}',
         to: '/observability/alerts',
-        action: 'nav.alerts',
       },
     ])
   })

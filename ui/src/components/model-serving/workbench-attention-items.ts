@@ -28,8 +28,6 @@ export interface AttentionItem {
   critical: boolean
   text: string
   to: string
-  // What following the link lets the user do, shown when grouped.
-  action: string
 }
 
 export interface AttentionSource {
@@ -64,7 +62,6 @@ export function attentionItems(
   const text = (key: string, values?: Record<string, unknown>) =>
     t(`modelServing.workbench.attention.${key}`, values)
 
-  const viewService = text('viewService')
   const items: AttentionItem[] = []
   for (const service of input.services) {
     const { name, namespace } = service
@@ -83,7 +80,6 @@ export function attentionItems(
           replicas: service.roles.reduce((sum, role) => sum + role.replicas, 0),
         }),
         to,
-        action: viewService,
       })
     const metrics = input.health.get(key)
     const issues = healthIssues(metrics)
@@ -96,7 +92,6 @@ export function attentionItems(
           value: formatPercent(metrics!.kvCacheRatio!),
         }),
         to,
-        action: viewService,
       })
     if (issues.queued)
       items.push({
@@ -104,7 +99,6 @@ export function attentionItems(
         critical: false,
         text: text('queued', { name, count: metrics!.queued }),
         to,
-        action: viewService,
       })
     if (issues.firstToken)
       items.push({
@@ -115,7 +109,6 @@ export function attentionItems(
           value: formatMs(metrics!.firstTokenSeconds! * 1000),
         }),
         to,
-        action: viewService,
       })
   }
   for (const node of input.gpuNodes)
@@ -125,7 +118,6 @@ export function attentionItems(
         critical: true,
         text: text('gpuNodeNotReady', { name: node.name }),
         to: MODEL_SERVING_PATHS.gpus,
-        action: t('nav.gpuResources'),
       })
   if (input.status?.lws === false)
     items.push({
@@ -133,7 +125,6 @@ export function attentionItems(
       critical: true,
       text: text('lwsMissing'),
       to: MODEL_SERVING_PATHS.services,
-      action: t('nav.inferenceServices'),
     })
   if (input.gateway && !input.gateway.installed)
     items.push({
@@ -141,7 +132,6 @@ export function attentionItems(
       critical: false,
       text: text('gatewayMissing'),
       to: MODEL_SERVING_PATHS.gateway,
-      action: t('nav.gateway'),
     })
   if (input.gateway?.upgradeRequired)
     items.push({
@@ -149,7 +139,6 @@ export function attentionItems(
       critical: false,
       text: text('gatewayUpgrade'),
       to: MODEL_SERVING_PATHS.gateway,
-      action: t('nav.gateway'),
     })
   const remaining = new Map(
     (input.quotas?.items ?? []).map((quota) => [quota.id, quota.remaining])
@@ -165,7 +154,6 @@ export function attentionItems(
         critical: true,
         text: text('callerQuotaExhausted', { name: caller.name }),
         to: MODEL_SERVING_PATHS.callerQuota(caller.id),
-        action: t('modelServing.callers.adjustQuota'),
       })
   for (const caller of input.nearLimitCallers)
     items.push({
@@ -173,7 +161,6 @@ export function attentionItems(
       critical: false,
       text: text('callerNearLimit', { name: caller.name }),
       to: MODEL_SERVING_PATHS.callerEdit(caller.id),
-      action: text('editLimit'),
     })
   const firingAlerts = countFiringAlerts(input.alerts, reportsProblem)
   const firingCritical = countFiringAlerts(
@@ -186,7 +173,6 @@ export function attentionItems(
       critical: firingCritical > 0,
       text: text('firingAlerts', { count: firingAlerts }),
       to: ALERTS_PATH,
-      action: text('viewAlerts'),
     })
   const failedSources = input.alertsFailed
     ? [...input.failedSources, { name: t('nav.alerts'), to: ALERTS_PATH }]
@@ -197,7 +183,6 @@ export function attentionItems(
       critical: false,
       text: text('checkFailed', { name: source.name }),
       to: source.to,
-      action: source.name,
     })
   return [...items].sort((a, b) => Number(b.critical) - Number(a.critical))
 }

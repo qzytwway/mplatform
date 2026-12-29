@@ -6,6 +6,8 @@ export interface TimeSeries {
   label: string
   metric: Record<string, string>
   points: [time: number, value: number][]
+  // Set when the color must not follow the order of the series.
+  color?: string
 }
 
 const SERIES_COLORS = 5

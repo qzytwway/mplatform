@@ -1,5 +1,7 @@
 import { useMemo } from 'react'
 import {
+  Area,
+  AreaChart,
   CartesianGrid,
   Line,
   LineChart,
@@ -29,6 +31,8 @@ interface TimeSeriesChartProps {
   formatValue: (value: number) => string
   height?: number
   markers?: ChartMarker[]
+  // Fills the area under each line.
+  filled?: boolean
 }
 
 export function TimeSeriesChart({
@@ -36,12 +40,16 @@ export function TimeSeriesChart({
   formatValue,
   height = 180,
   markers = [],
+  filled = false,
 }: TimeSeriesChartProps) {
   const { data, config, sameDay } = useMemo(() => {
     const rows = new Map<number, Record<string, number>>()
     const config: ChartConfig = {}
     series.forEach((item, index) => {
-      config[item.key] = { label: item.label, color: seriesColor(index) }
+      config[item.key] = {
+        label: item.label,
+        color: item.color ?? seriesColor(index),
+      }
       for (const [time, value] of item.points) {
         const row = rows.get(time) ?? { time }
         row[item.key] = value
@@ -64,9 +72,11 @@ export function TimeSeriesChart({
       ...(sameDay ? {} : { month: '2-digit', day: '2-digit' }),
     })
 
+  const Chart = filled ? AreaChart : LineChart
+
   return (
     <ChartContainer config={config} className="w-full" style={{ height }}>
-      <LineChart data={data} margin={{ top: 14, right: 8, left: 0, bottom: 0 }}>
+      <Chart data={data} margin={{ top: 14, right: 8, left: 0, bottom: 0 }}>
         <CartesianGrid vertical={false} />
         <XAxis
           dataKey="time"
@@ -123,19 +133,35 @@ export function TimeSeriesChart({
             }}
           />
         ))}
-        {series.map((item, index) => (
-          <Line
-            key={item.key}
-            dataKey={item.key}
-            type="monotone"
-            stroke={seriesColor(index)}
-            strokeWidth={1.5}
-            dot={false}
-            isAnimationActive={false}
-            connectNulls={false}
-          />
-        ))}
-      </LineChart>
+        {series.map((item, index) => {
+          const color = item.color ?? seriesColor(index)
+          return filled ? (
+            <Area
+              key={item.key}
+              dataKey={item.key}
+              type="monotone"
+              stroke={color}
+              strokeWidth={2}
+              fill={color}
+              fillOpacity={0.18}
+              dot={false}
+              isAnimationActive={false}
+              connectNulls={false}
+            />
+          ) : (
+            <Line
+              key={item.key}
+              dataKey={item.key}
+              type="monotone"
+              stroke={color}
+              strokeWidth={1.5}
+              dot={false}
+              isAnimationActive={false}
+              connectNulls={false}
+            />
+          )
+        })}
+      </Chart>
     </ChartContainer>
   )
 }

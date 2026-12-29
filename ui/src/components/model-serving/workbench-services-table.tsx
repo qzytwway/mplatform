@@ -1,4 +1,3 @@
-import { IconAlertTriangle } from '@tabler/icons-react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
 
@@ -35,9 +34,6 @@ import { ServiceStatusBadge } from './service-status-badge'
 interface WorkbenchServicesTableProps {
   services: InferenceService[]
   health: Map<string, ServiceHealth>
-  // Shows each service's status in a column of its own and tints the rows
-  // that are not ok.
-  statusColumn?: boolean
 }
 
 const WARN_CLASS = 'font-medium text-warning'
@@ -54,7 +50,6 @@ const ROW_TINTS: Record<ServiceStatus, string> = {
 export function WorkbenchServicesTable({
   services,
   health,
-  statusColumn = false,
 }: WorkbenchServicesTableProps) {
   const { t } = useTranslation()
   const { data: options } = useServiceOptions()
@@ -77,7 +72,7 @@ export function WorkbenchServicesTable({
     <Table>
       <TableHeader>
         <TableRow>
-          {statusColumn && <TableHead>{t('common.fields.status')}</TableHead>}
+          <TableHead>{t('common.fields.status')}</TableHead>
           <TableHead>{t('common.fields.name')}</TableHead>
           <TableHead>{t('modelServing.services.model')}</TableHead>
           <TableHead>{t('modelServing.services.runtime')}</TableHead>
@@ -102,31 +97,21 @@ export function WorkbenchServicesTable({
         {rows.map(({ service, metrics, issues, status }) => (
           <TableRow
             key={serviceKey(service.namespace, service.name)}
-            className={statusColumn ? ROW_TINTS[status] : undefined}
+            className={ROW_TINTS[status]}
           >
-            {statusColumn && (
-              <TableCell>
-                <ServiceStatusBadge status={status} />
-              </TableCell>
-            )}
             <TableCell>
-              <span className="flex items-center gap-1.5">
-                {!statusColumn && status !== 'ok' && (
-                  <IconAlertTriangle
-                    className="size-4 shrink-0 text-warning"
-                    aria-label={t('modelServing.workbench.attention.title')}
-                  />
+              <ServiceStatusBadge status={status} />
+            </TableCell>
+            <TableCell>
+              <Link
+                to={MODEL_SERVING_PATHS.service(
+                  service.namespace,
+                  service.name
                 )}
-                <Link
-                  to={MODEL_SERVING_PATHS.service(
-                    service.namespace,
-                    service.name
-                  )}
-                  className="font-medium app-link"
-                >
-                  {service.name}
-                </Link>
-              </span>
+                className="font-medium app-link"
+              >
+                {service.name}
+              </Link>
             </TableCell>
             <TableCell>{service.model}</TableCell>
             <TableCell>
