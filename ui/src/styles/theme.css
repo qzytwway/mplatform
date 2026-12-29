@@ -1,6 +1,8 @@
 /* Steel ink: neutrals tinted from the logo blue; other hues are reserved for status */
 :root {
   --background: oklch(0.985 0.003 262);
+  /* The page behind borderless panels, which need more contrast to stand out. */
+  --ground: oklch(0.95 0.012 262);
   --foreground: oklch(0.22 0.02 262);
   --card: oklch(1 0 0);
   --card-foreground: oklch(0.22 0.02 262);
@@ -56,6 +58,7 @@
   /* Native scrollbars and form controls follow the dark theme. */
   color-scheme: dark;
   --background: oklch(0.19 0.02 262);
+  --ground: oklch(0.165 0.02 262);
   --foreground: oklch(0.93 0.006 262);
   --card: oklch(0.215 0.022 262);
   --card-foreground: oklch(0.93 0.006 262);

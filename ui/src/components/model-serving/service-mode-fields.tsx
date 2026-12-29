@@ -16,18 +16,11 @@ import {
 } from '@/components/ui/collapsible'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 import { HintLabel } from '@/components/form-layout'
 
 import type { PDRoleValues, ServiceModeValues } from './service-form'
-import { DEPLOYMENT_MODES, pdRoleImagesDiffer } from './service-modes'
+import { pdRoleImagesDiffer } from './service-modes'
 
 // The service settings PD roles use unless they set their own.
 export interface ServiceDefaults {
@@ -38,8 +31,6 @@ export interface ServiceDefaults {
 
 interface ServiceModeFieldsProps {
   mode: DeploymentMode
-  onModeChange: (mode: DeploymentMode) => void
-  blockers: Record<DeploymentMode, string | undefined>
   values: ServiceModeValues
   onValuesChange: (values: ServiceModeValues) => void
   engine: Engine
@@ -47,14 +38,13 @@ interface ServiceModeFieldsProps {
   // Labels the per-pod GPU count of PD roles, which follows the GPU type.
   gpuCountLabel: string
   service: ServiceDefaults
-  // Editing keeps the mode and leaves replicas to scaling.
+  // Editing leaves replicas to scaling.
   editing?: boolean
 }
 
+// ServiceModeFields sizes the chosen mode.
 export function ServiceModeFields({
   mode,
-  onModeChange,
-  blockers,
   values,
   onValuesChange,
   engine,
@@ -69,31 +59,6 @@ export function ServiceModeFields({
 
   return (
     <>
-      <div className="space-y-2">
-        <HintLabel
-          htmlFor="inference-mode"
-          hint={t(`modelServing.services.modeHints.${mode}`)}
-        >
-          {t('modelServing.services.mode')}
-        </HintLabel>
-        <Select
-          value={mode}
-          onValueChange={(value) => onModeChange(value as DeploymentMode)}
-          disabled={editing}
-        >
-          <SelectTrigger id="inference-mode" className="w-full">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {DEPLOYMENT_MODES.map((item) => (
-              <SelectItem key={item} value={item} disabled={!!blockers[item]}>
-                {t(`modelServing.services.modes.${item}`)}
-                {blockers[item] ? ` (${t(blockers[item])})` : ''}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </div>
       {/* The fields fill the caller's grid; PD takes rows of its own. */}
       {mode === 'pd' ? (
         <div className="col-span-full space-y-4">
@@ -236,7 +201,7 @@ function PDRoleFields({
   )
 
   return (
-    <div className="space-y-4 rounded-md border p-4">
+    <div data-soft-inset className="space-y-4 rounded-xl bg-muted p-4">
       <p className="text-sm font-medium">{t(`modelServing.roles.${role}`)}</p>
       <div className="grid grid-cols-3 gap-4">
         {!editing && (

@@ -14,12 +14,23 @@ export interface GPUPlan {
   pods: number
 }
 
+export interface GPUNodeFit {
+  name: string
+  product: string
+  allocatable: number
+  allocated: number
+  // GPUs the service is expected to take here.
+  planned: number
+}
+
 export interface GPUFit {
   // GPUs free on the nodes the pods may run on.
   free: number
   // Pods that fit on those nodes, one after another, largest first.
   placeable: number
   fits: boolean
+  // The nodes the pods may run on, in the order given.
+  nodes: GPUNodeFit[]
 }
 
 const count = (value: string) => {
@@ -90,13 +101,21 @@ export function gpuFit(
 ): GPUFit | undefined {
   const groups = podGroups(values)
   if (!groups) return undefined
-  const free = candidateNodes(values, nodes).map((node) =>
-    Math.max(0, node.allocatable - node.allocated)
+  const fits = candidateNodes(values, nodes).map(
+    ({ name, product, allocatable, allocated }) => ({
+      name,
+      product,
+      allocatable,
+      allocated,
+      planned: 0,
+    })
   )
-  const totalFree = free.reduce((sum, n) => sum + n, 0)
+  const freeOn = (node: GPUNodeFit) =>
+    Math.max(0, node.allocatable - node.allocated - node.planned)
+  const totalFree = fits.reduce((sum, node) => sum + freeOn(node), 0)
   // Larger pods first, each group filling the fullest nodes first, counted
   // per node rather than per pod so a huge replica count stays cheap.
-  free.sort((a, b) => a - b)
+  const fullestFirst = [...fits].sort((a, b) => freeOn(a) - freeOn(b))
   let placeable = 0
   let pods = 0
   for (const { pods: count, gpusPerPod: need } of [...groups].sort(
@@ -108,14 +127,14 @@ export function gpuFit(
       continue
     }
     let remaining = count
-    for (let i = 0; i < free.length && remaining > 0; i++) {
-      const placed = Math.min(remaining, Math.floor(free[i] / need))
-      free[i] -= placed * need
+    for (const node of fullestFirst) {
+      const placed = Math.min(remaining, Math.floor(freeOn(node) / need))
+      node.planned += placed * need
       remaining -= placed
     }
     placeable += count - remaining
   }
-  return { free: totalFree, placeable, fits: placeable === pods }
+  return { free: totalFree, placeable, fits: placeable === pods, nodes: fits }
 }
 
 function candidateNodes(

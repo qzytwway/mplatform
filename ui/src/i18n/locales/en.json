@@ -2288,7 +2288,6 @@
       "empty": "No inference services",
       "emptyHint": "Create an inference service to deploy a registered model in this cluster.",
       "model": "Model",
-      "selectModel": "Select a model",
       "noModels": "No models registered. Add one in the model registry first.",
       "runtime": "Engine",
       "gpuCount": "GPUs per pod",
@@ -2304,9 +2303,9 @@
         "pd": "PD disaggregation"
       },
       "modeHints": {
-        "single": "Each replica is one pod running the whole model.",
-        "multi": "Each replica is a group of pods on several nodes that run one model together.",
-        "pd": "Separate prefill and decode pods behind a router."
+        "single": "One machine runs the whole model. The simplest.",
+        "multi": "Splits a large model across several machines.",
+        "pd": "Reads prompts (prefill) and writes answers (decode) on separate pods. For heavy traffic."
       },
       "modeBlockers": {
         "pdNotInstalled": "PD add-on not installed",
@@ -2374,7 +2373,6 @@
       "sections": {
         "network": "Network",
         "engine": "Engine arguments",
-        "advanced": "Advanced",
         "routing": "Routing"
       },
       "engine": {
@@ -2402,7 +2400,8 @@
         "confirm": "Confirm and create",
         "args": "Startup arguments",
         "yaml": "YAML",
-        "empty": "No resources"
+        "empty": "No resources",
+        "open": "Preview and create"
       },
       "scaleTitle": "Scale inference service",
       "scaleDescription": "Set the number of replicas. Each replica needs its own GPUs.",
@@ -2486,10 +2485,24 @@
         "noneFree": "No free GPUs: pods would stay Pending",
         "partial": "Only {{placeable}} of {{pods}} pods fit: the rest stay Pending",
         "unknown": "Could not read the GPU nodes",
-        "noneFit": "No node has room for a pod: it would stay Pending"
+        "noneFit": "No node has room for a pod: it would stay Pending",
+        "taken": "In use",
+        "planned": "This service",
+        "available": "Free",
+        "estimate": "An estimate: the cluster decides the actual nodes.",
+        "nodeUse": "{{node}}: {{allocated}} in use, {{planned}} for this service, {{free}} free",
+        "moreNodes_one": "{{count}} more matching node",
+        "moreNodes_other": "{{count}} more matching nodes"
       },
       "routingMethod": "Routing method",
-      "nameTooLong": "At most {{max}} characters."
+      "nameTooLong": "At most {{max}} characters.",
+      "panels": {
+        "model": "Which model to run",
+        "mode": "How to deploy it",
+        "resources": "What it needs",
+        "more": "More settings",
+        "moreContents": "Namespace, image, routing, engine arguments, environment, scheduling"
+      }
     },
     "models": {
       "title": "Model Registry",

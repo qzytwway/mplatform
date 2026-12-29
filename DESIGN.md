@@ -3,6 +3,7 @@ name: MPlatform
 description: A control-room console for Kubernetes clusters and the models served on their GPUs.
 colors:
   steel-paper: "oklch(0.985 0.003 262)"
+  steel-ground: "oklch(0.95 0.012 262)"
   steel-ink: "oklch(0.22 0.02 262)"
   surface-white: "oklch(1 0 0)"
   steel-primary: "oklch(0.3 0.05 262)"
@@ -144,6 +145,8 @@ Density is operator density. Overview figures sit in strips divided by hairline 
 
 The world is new and was applied to the shell and the three densest overview surfaces (model-serving Workbench, cluster overview, workload and Pod detail summaries). Many secondary panels (charts, events, information blocks, forms, list pages) still use the inherited shadcn Card container; that is legacy, not the pattern for new surfaces.
 
+The world is moving from hairlines to soft panels, starting with model serving. The create and edit pages of an inference service are the first on them; the rest of model serving follows. Everywhere else, the ruled vocabulary below still holds.
+
 **Key Characteristics:**
 - Steel-tinted neutrals (hue 262) in both themes; no zero-chroma grey.
 - A deep steel sidebar rail in both themes, with a brighter steel fill marking the active item.
@@ -218,6 +221,8 @@ Flat by construction. The world separates content with 1px hairline rules and wi
 ### Named Rules
 **The Rule-Not-Box Rule.** On overview surfaces, group by hairline rules and alignment, not by wrapping each item in a bordered, shadowed card.
 
+**The Soft Panel Rule.** On a page moved to soft panels, group by surface: borderless white panels on the deeper Steel Ground, with no rules between or inside them. A page is one or the other; don't mix hairline sections and soft panels.
+
 ## Shapes
 
 Tight, functional corners from one base radius (6px): 2px, 4px, 6px and 10px steps. Controls and the severity band use 4px; the base 6px is the reference for panels; 10px is the inherited Card corner and is not used by new surfaces. Fully rounded shapes are reserved for small indicators: status dots, capacity bars and the alert count pill. Strips and sections have no corners at all because they have no box; they are bounded by top and bottom rules.
@@ -251,6 +256,14 @@ GPU nodes as list rows: a 6px status dot, the node name, a muted type hint, and 
 - **Alert count:** a solid Critical Red pill with page-coloured text on the active-alerts item, counting only alerts that report a problem.
 - **Header:** current cluster shown before the breadcrumb, separated by vertical hairlines.
 
+### Soft Panels (model serving)
+For pages moved off hairlines, today the create and edit pages of an inference service.
+- **Ground:** the page root carries `data-soft-ground`, which turns the main panel and its header to Steel Ground.
+- **Panel:** `SoftPanel`: Surface White, 16px corners, 24px padding, a 16px semibold title, no border or shadow. A group inside a panel is a muted fill with 12px corners (`data-soft-inset`).
+- **Fields:** filled with the muted steel and a faint edge, set once in `ui/src/styles/base.css`; focus keeps the steel ring.
+- **Choices:** `ChoiceGroup` shows a few options at once, as cards (with a picture or a line of help) or as segments. The chosen card takes the primary fill and a check, the chosen segment a raised fill and heavier type, so neither relies on colour alone. A blocked card says why.
+- **Launch panel:** one deep steel panel beside the form, dark in both themes, holds the figure that decides the outcome (GPUs, up to 60px mono) and the actions. GPUs are squares in steel: in use, this service, free. That is an allocation, not a status, so it takes no status hue. On a narrow page it becomes a bar under the form.
+
 ### Cards / Containers (legacy)
 The shadcn Card (10px corners, hairline border, Surface White fill, 24px vertical padding) still wraps charts, event lists, information blocks, forms and detail panels across roughly sixty files. It renders in the steel palette but predates the world. New overview surfaces use strips and sections instead; Card remains acceptable for genuinely self-contained interactive panels.
 
@@ -271,3 +284,4 @@ The shadcn Card (10px corners, hairline border, Surface White fill, 24px vertica
 - **Don't** add decorative shadows; separate with hairlines and tints.
 - **Don't** introduce zero-chroma greys or a second neutral hue.
 - **Don't** treat the 10px Card corner as the house radius for new surfaces.
+- **Don't** put a rule or a border around or inside a soft panel.

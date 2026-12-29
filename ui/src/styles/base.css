@@ -89,6 +89,34 @@ body {
   overscroll-behavior: none;
 }
 
+/* A page of borderless panels (data-soft-ground) sits on a deeper ground, header
+   included. */
+[data-slot='sidebar-inset']:has([data-soft-ground]) {
+  --background: var(--ground);
+}
+
+/* Fields in those panels are filled and keep only a faint edge. Unlayered, so
+   it wins over the primitives' own background. */
+[data-soft-panel] {
+  --input: color-mix(in oklch, var(--foreground) 10%, transparent);
+}
+[data-soft-panel]
+  :is(
+    [data-slot='input'],
+    [data-slot='textarea'],
+    [data-slot='select-trigger']
+  ) {
+  background-color: var(--muted);
+}
+[data-soft-inset]
+  :is(
+    [data-slot='input'],
+    [data-slot='textarea'],
+    [data-slot='select-trigger']
+  ) {
+  background-color: var(--card);
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;
