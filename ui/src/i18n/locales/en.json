@@ -2430,7 +2430,9 @@
         "scaled": "Inference service scaled",
         "published": "Inference service published to the gateway",
         "unpublished": "Inference service unpublished",
-        "updated": "Inference service saved; its pods are being replaced"
+        "updated": "Inference service saved; its pods are being replaced",
+        "updatedStopped": "Inference service saved; it uses the new settings when started",
+        "resubmitted": "Same configuration submitted again"
       },
       "gpuType": "GPU type",
       "gpuTypes": {
@@ -2493,7 +2495,7 @@
         "free": "Free on matching nodes",
         "fits": "Enough free {{unit}}s (GPU memory not checked)",
         "noneFree": "No free {{unit}}s: pods would keep waiting and never start.",
-        "partial": "Only {{placeable}} of {{pods}} pods fit; the rest would keep waiting and never start. At most {{mostFree}} {{unit}}s are free on one machine, and each pod without room needs {{need}}. Lower the replicas or the {{unit}}s per pod.",
+        "partial": "Only {{placeable}} of {{pods}} pods fit; the rest would keep waiting and never start. With those placed, at most {{mostLeft}} {{unit}}s are left on one machine, and each pod without room needs {{need}}. Lower the replicas or the {{unit}}s per pod.",
         "unknown": "Could not read the GPU nodes",
         "noneFit": "No machine has room: at most {{mostFree}} {{unit}}s are free on one, and each pod needs {{need}}. Pods would keep waiting and never start. Lower the {{unit}}s per pod.",
         "taken": "In use",
@@ -2503,7 +2505,14 @@
         "nodeUse": "{{node}}: {{allocated}} in use, {{planned}} for this service, {{free}} free",
         "moreNodes_one": "{{count}} more matching node",
         "moreNodes_other": "{{count}} more matching nodes",
-        "noGPU": "No GPU requested: most models cannot start."
+        "noGPU": "No GPU requested: most models cannot start.",
+        "freeForService": "Available on matching nodes (with this service's own)",
+        "takenByOthers": "Used by others",
+        "nodeUseByOthers": "{{node}}: {{allocated}} used by others, {{planned}} for this service, {{free}} free",
+        "whenStarted": "The service is stopped and needs these GPUs once it is started.",
+        "partialEditing": "Only {{placeable}} of {{pods}} pods fit; the rest would keep waiting and never start. With those placed, at most {{mostLeft}} {{unit}}s are left on one machine, and each pod without room needs {{need}}. Lower the {{unit}}s per pod.",
+        "fitsUnchecked": "Enough free {{unit}}s by number, but node labels and other conditions are not checked, so pods may still not start.",
+        "unknownService": "Could not read the service's current state, so it is unknown whether the GPUs are enough"
       },
       "routingMethod": "Routing method",
       "panels": {
@@ -2541,6 +2550,39 @@
       "engineHints": {
         "vllm": "Supports many models and kinds of hardware, with an active community. A good first choice.",
         "sglang": "Reuses prompt beginnings that repeat. Suits multi-turn chat and long fixed prompts."
+      },
+      "editConfirm": {
+        "title": "Confirm changes",
+        "description": "Nothing is saved until you confirm.",
+        "interrupts": "With only 1 replica, the service stops serving until its new pods are ready.",
+        "rolling": "Replicas are recreated one by one, with less capacity meanwhile.",
+        "stopped": "The service is stopped and uses the new settings when it is started.",
+        "published": "It is published: requests from callers fail while it is down.",
+        "noRoom": {
+          "down": "There may not be enough GPUs: the service may stay down until GPUs are free or you change it back.",
+          "rolling": "There may not be enough GPUs: the rollout may stop partway. Replicas not updated yet keep running the old settings, with less capacity, until GPUs are free or you change it back.",
+          "partway": "There may not be enough GPUs: the rollout may stop partway, and the service may stay down until GPUs are free or you change it back."
+        },
+        "changes": "Changed settings",
+        "unchanged": "No settings changed; the same configuration is submitted again, which usually leaves the pods as they are.",
+        "becomes": "becomes",
+        "confirm": "Confirm and save",
+        "unset": {
+          "none": "None",
+          "vgpuMemory": "Whole GPU memory",
+          "vgpuCores": "No limit",
+          "llmdImage": "Default image"
+        },
+        "lines": {
+          "added": "Added",
+          "removed": "Removed",
+          "modified": "Changed",
+          "reordered": "The order or repeated lines changed"
+        },
+        "unknown": "The service's current state could not be read, so the effect is unknown: it may stop serving, which also affects callers if it is published.",
+        "atRisk": "Only {{ready}} of {{replicas}} replicas are ready, so the service may stop serving while they are recreated.",
+        "roleSeparator": ": ",
+        "pdVersions": "Until the rollout finishes, old and new prefill and decode pods may run side by side. vLLM cannot transfer KV between different versions, so requests may fail."
       }
     },
     "models": {

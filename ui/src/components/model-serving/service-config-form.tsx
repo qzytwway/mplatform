@@ -12,6 +12,7 @@ import {
   useModelServingStatus,
   useServedModels,
   type InferenceRuntime,
+  type InferenceServiceDetail,
   type InferenceServicePreview,
   type ModelType,
   type ServiceOptions,
@@ -35,6 +36,8 @@ import { ChoiceGroup } from './choice-group'
 import { DeploymentModePicture } from './deployment-mode-picture'
 import { CheckedInput } from './field-error'
 import { LeaveGuard } from './leave-guard'
+import { editChanges } from './service-edit-changes'
+import { ServiceEditDialog } from './service-edit-dialog'
 import {
   ANY_NODE,
   QUANTITY_PATTERN,
@@ -52,6 +55,7 @@ import {
   type AutomaticChange,
   type FormChoice,
 } from './service-form-changes'
+import { withoutServicePods, withServiceReplicas } from './service-gpu-plan'
 import { ServiceGPUSummary } from './service-gpu-summary'
 import { ServiceLaunchPanel } from './service-launch-panel'
 import { ServiceModeFields } from './service-mode-fields'
@@ -68,12 +72,17 @@ interface ServiceConfigFormProps {
   // Editing keeps the name, namespace, model, Engine and mode, and leaves
   // replicas to scaling.
   editing?: boolean
+  // The edited service as it is now, undefined while loading or after failing.
+  service?: InferenceServiceDetail
+  serviceFailed?: boolean
 }
 
 export function ServiceConfigForm({
   initial,
   options,
   editing = false,
+  service,
+  serviceFailed = false,
 }: ServiceConfigFormProps) {
   const { engines } = options
   const { t } = useTranslation()
@@ -93,6 +102,7 @@ export function ServiceConfigForm({
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [isPreviewing, setIsPreviewing] = useState(false)
   const [preview, setPreview] = useState<InferenceServicePreview | null>(null)
+  const [isConfirmingEdit, setIsConfirmingEdit] = useState(false)
   const [failure, setFailure] = useState<SubmitFailure>()
   // What else the last choice changed, shown under it.
   const [changed, setChanged] = useState<{
@@ -129,14 +139,13 @@ export function ServiceConfigForm({
   const maxNameLength =
     mode === 'pd' ? options.maxPDNameLength : options.maxNameLength
   const blockedBy = incompleteReason(values, engine)
-  // A new service's GPUs; an edited one already holds its own.
-  const gpuSummary = editing ? null : (
-    <ServiceGPUSummary
-      values={values}
-      nodes={gpuNodes?.items}
-      failed={gpuNodesFailed}
-    />
-  )
+  // What the GPUs are estimated from. An edited service hands its own to its
+  // new pods, so they count as free.
+  const planned = service ? withServiceReplicas(values, service) : values
+  const freeNodes = editing
+    ? service && gpuNodes && withoutServicePods(gpuNodes.items, service.pods)
+    : gpuNodes?.items
+  const changes = editing ? editChanges(opened, values) : []
 
   const save = async () => {
     if (!currentCluster) return
@@ -151,7 +160,13 @@ export function ServiceConfigForm({
           values.name,
           request
         )
-        toast.success(t('modelServing.services.messages.updated'))
+        toast.success(
+          changes.length === 0
+            ? t('modelServing.services.messages.resubmitted')
+            : service?.stopped
+              ? t('modelServing.services.messages.updatedStopped')
+              : t('modelServing.services.messages.updated')
+        )
       } else {
         await createInferenceService(currentCluster, request)
         toast.success(t('modelServing.services.messages.created'))
@@ -169,13 +184,14 @@ export function ServiceConfigForm({
     }
   }
 
-  // A new service is shown before it is created, and the preview dialog
-  // confirms it.
+  // A dialog confirms both: a new service is shown before it is created, and
+  // an edit with what it does before it is saved.
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     if (!currentCluster) return
     if (editing) {
-      await save()
+      setFailure(undefined)
+      setIsConfirmingEdit(true)
       return
     }
     setIsPreviewing(true)
@@ -559,10 +575,12 @@ export function ServiceConfigForm({
           />
         </div>
         <ServiceLaunchPanel
-          values={values}
-          nodes={gpuNodes?.items}
+          values={planned}
+          nodes={freeNodes}
           failed={gpuNodesFailed}
+          serviceFailed={serviceFailed}
           editing={editing}
+          stopped={service?.stopped}
           rows={[
             {
               label: t('modelServing.services.model'),
@@ -576,8 +594,10 @@ export function ServiceConfigForm({
           ]}
         >
           <div className="flex flex-wrap items-center justify-end gap-3">
-            {/* The open preview shows it instead. */}
-            {failure && !preview && <SubmitError failure={failure} />}
+            {/* The open dialog shows it instead. */}
+            {failure && !preview && !isConfirmingEdit && (
+              <SubmitError failure={failure} />
+            )}
             {blockedBy && (
               <p
                 id="inference-submit-reason"
@@ -620,7 +640,27 @@ export function ServiceConfigForm({
         onConfirm={save}
         isConfirming={isSubmitting}
         failure={failure}
-        summary={gpuSummary}
+        summary={
+          <ServiceGPUSummary
+            values={planned}
+            nodes={freeNodes}
+            failed={gpuNodesFailed}
+          />
+        }
+        openedBy={submitButton}
+      />
+      <ServiceEditDialog
+        open={isConfirmingEdit}
+        values={planned}
+        changes={changes}
+        nodes={freeNodes}
+        nodesFailed={gpuNodesFailed}
+        service={service}
+        serviceFailed={serviceFailed}
+        onClose={() => setIsConfirmingEdit(false)}
+        onConfirm={save}
+        isConfirming={isSubmitting}
+        failure={failure}
         openedBy={submitButton}
       />
       <LeaveGuard changed={changedSinceOpened} saved={saved} />

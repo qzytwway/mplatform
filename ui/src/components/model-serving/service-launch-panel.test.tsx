@@ -111,15 +111,26 @@ describe('ServiceLaunchPanel', () => {
     expect(screen.getByRole('img').children).toHaveLength(3)
   })
 
-  it('leaves out the GPUs of a service being edited', () => {
-    renderPanel({
-      editing: true,
-      nodes: [node('a', 8)],
-      rows: [{ label: 'Engine', value: 'vLLM' }],
-    })
+  it('says what others hold when a service is edited', () => {
+    renderPanel({ editing: true, nodes: [node('a', 8)] })
 
-    expect(screen.queryByText(summary('total'))).not.toBeInTheDocument()
-    expect(screen.queryByRole('img')).not.toBeInTheDocument()
-    expect(screen.getByText('vLLM')).toBeInTheDocument()
+    expect(screen.getByText(summary('total'))).toBeInTheDocument()
+    expect(screen.getByText(summary('takenByOthers'))).toBeInTheDocument()
+    expect(screen.queryByText(summary('taken'))).not.toBeInTheDocument()
+    expect(
+      screen.getByRole('img', {
+        name: `${summary('nodeUseByOthers')} ${JSON.stringify({ node: 'a', allocated: 0, planned: 2, free: 6 })}`,
+      })
+    ).toBeInTheDocument()
+    expect(screen.queryByText(summary('whenStarted'))).not.toBeInTheDocument()
+  })
+
+  it('says a stopped service needs the GPUs once it is started', () => {
+    renderPanel({ editing: true, stopped: true, nodes: [node('a', 1)] })
+
+    expect(screen.getByText(summary('whenStarted'))).toBeInTheDocument()
+    expect(
+      screen.getByText((text) => text.startsWith(summary('noneFit')))
+    ).toBeInTheDocument()
   })
 })

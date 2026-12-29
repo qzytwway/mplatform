@@ -61,6 +61,11 @@ type servicePod struct {
 	Ready      bool      `json:"ready"`
 	Restarts   int32     `json:"restarts"`
 	CreatedAt  time.Time `json:"createdAt"`
+	// GPUs counts the whole GPUs or vGPUs, following GPUMode, that the pod
+	// holds or waits for. Both are unset on pods that request none and on
+	// finished ones.
+	GPUs    int64  `json:"gpus,omitempty"`
+	GPUMode string `json:"gpuMode,omitempty"`
 }
 
 // ServiceDetail is an inference service with its pods and deployment settings.
@@ -219,6 +224,9 @@ func toServicePod(pod *corev1.Pod) servicePod {
 		Node:      pod.Spec.NodeName,
 		Phase:     string(pod.Status.Phase),
 		CreatedAt: pod.CreationTimestamp.Time,
+	}
+	if gpus, ok := gpuPod(pod); ok {
+		item.GPUs, item.GPUMode = gpus.GPUs, gpus.Mode
 	}
 	// Router pods carry no group index and stay at 0.
 	item.GroupIndex, _ = strconv.Atoi(pod.Labels[lwsGroupIndexLabel])

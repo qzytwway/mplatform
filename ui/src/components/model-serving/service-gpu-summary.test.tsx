@@ -50,6 +50,7 @@ describe('ServiceGPUSummary', () => {
       note('partial', {
         unit: 'GPU',
         mostFree: 4,
+        mostLeft: 0,
         need: 2,
         placeable: 2,
         pods: 3,
@@ -70,6 +71,7 @@ describe('ServiceGPUSummary', () => {
       note('noneFit', {
         unit: 'GPU',
         mostFree: 1,
+        mostLeft: 1,
         need: 2,
         placeable: 0,
         pods: 1,
@@ -85,6 +87,38 @@ describe('ServiceGPUSummary', () => {
   it('says it fits when they do', () => {
     render(<ServiceGPUSummary values={values} nodes={[node('a', 4)]} />)
     expect(note('fits', { unit: 'GPU' })).toBeInTheDocument()
+  })
+
+  it('does not promise room when node labels limit the pods', () => {
+    const { container } = render(
+      <ServiceGPUSummary
+        values={{
+          ...values,
+          scheduling: { ...values.scheduling, nodeSelector: 'pool=none' },
+        }}
+        nodes={[node('a', 4)]}
+      />
+    )
+    expect(note('fitsUnchecked', { unit: 'GPU' })).toBeInTheDocument()
+    expect(container.querySelector('.text-success')).toBeNull()
+  })
+
+  it('says when the edited service could not be read', () => {
+    render(
+      <ServiceGPUSummary values={values} nodes={undefined} serviceFailed />
+    )
+    expect(note('unknownService')).toBeInTheDocument()
+  })
+
+  it('does not suggest fewer replicas when editing', () => {
+    const three = {
+      ...values,
+      modeValues: { ...values.modeValues, replicas: '3' },
+    }
+    render(<ServiceGPUSummary values={three} nodes={[node('a', 4)]} editing />)
+    expect(
+      screen.getByText((text) => text.includes('gpuSummary.partialEditing'))
+    ).toBeInTheDocument()
   })
 
   it('speaks of vGPUs when the service takes them', () => {
