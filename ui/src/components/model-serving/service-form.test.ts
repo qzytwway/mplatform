@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 import type { CreateInferenceServiceRequest } from '@/lib/api/model-serving'
 
 import {
+  copyFormValues,
   formatTolerations,
   formValuesFromRequest,
   parseLabels,
@@ -161,6 +162,28 @@ describe('service form values', () => {
       tolerations: '',
       priorityClassName: 'inference',
     })
+  })
+})
+
+describe('a copy of a service', () => {
+  it.each([
+    ['single node with vGPUs', single],
+    ['pd over rdma', pd],
+    ['vLLM pd with an llm-d image of its own', llmdPD],
+  ])('keeps all of a %s request but its name', (_, request) => {
+    const engine = request.runtime === 'vllm' ? VLLM_ENGINE : SGLANG_ENGINE
+
+    const values = copyFormValues(request, engine, [{ id: 3 }])
+
+    expect(values.name).toBe('')
+    expect(requestFromFormValues(values)).toEqual({
+      ...withoutNetwork(request),
+      name: '',
+    })
+  })
+
+  it('leaves out a model that is no longer registered', () => {
+    expect(copyFormValues(single, VLLM_ENGINE, [{ id: 4 }]).modelId).toBe('')
   })
 })
 

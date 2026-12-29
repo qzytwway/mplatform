@@ -1,7 +1,8 @@
 /// <reference types="@testing-library/jest-dom" />
+import type { ReactNode } from 'react'
 import { SERVICE_OPTIONS, SGLANG_ENGINE, VLLM_ENGINE } from '@/test/engines'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { MemoryRouter } from 'react-router-dom'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { createMemoryRouter, RouterProvider } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { CreateInferenceServiceRequest } from '@/lib/api/model-serving'
@@ -79,6 +80,23 @@ const failure = (action: string) =>
 const changed = (key: string) =>
   screen.queryByText(`modelServing.services.changed.${key}`)
 
+// Leaving is only confirmed under a data router, which the app uses.
+let router: ReturnType<typeof createMemoryRouter>
+function renderForm(form: ReactNode) {
+  router = createMemoryRouter(
+    [
+      { path: '/form', element: form },
+      { path: '*', element: null },
+    ],
+    { initialEntries: ['/form'] }
+  )
+  render(<RouterProvider router={router} />)
+}
+const leave = () => act(() => router.navigate('/elsewhere'))
+const path = () => router.state.location.pathname
+const leaveDialog = () =>
+  screen.queryByText('modelServing.services.leave.title')
+
 describe('ServiceConfigForm when creating', () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -91,13 +109,11 @@ describe('ServiceConfigForm when creating', () => {
       resources: [],
       deployment: { roles: [], rdma: 'none' },
     })
-    render(
-      <MemoryRouter>
-        <ServiceConfigForm
-          initial={defaultFormValues(VLLM_ENGINE)}
-          options={SERVICE_OPTIONS}
-        />
-      </MemoryRouter>
+    renderForm(
+      <ServiceConfigForm
+        initial={defaultFormValues(VLLM_ENGINE)}
+        options={SERVICE_OPTIONS}
+      />
     )
   })
 
@@ -243,6 +259,9 @@ describe('ServiceConfigForm when creating', () => {
     fireEvent.click(button('modelServing.services.preview.back'))
     await waitFor(() => expect(dialog).not.toBeInTheDocument())
     expect(failure('create')).toBeVisible()
+    await waitFor(() =>
+      expect(button('modelServing.services.preview.open')).toHaveFocus()
+    )
   })
 
   it('says what else a choice changed, until the next choice', () => {
@@ -356,6 +375,47 @@ describe('ServiceConfigForm when creating', () => {
     expect(request).not.toHaveProperty('rdma')
     expect(request.pd).not.toHaveProperty('transferBackend')
     expect(request.pd).not.toHaveProperty('ibDevices')
+    // What was filled in is kept by the service, so leaving is not asked.
+    await waitFor(() =>
+      expect(path()).toBe('/model-serving/services/default/qwen-pd')
+    )
+    expect(leaveDialog()).not.toBeInTheDocument()
+  })
+
+  it('asks before leaving only while something differs', async () => {
+    const name = document.getElementById('inference-name')!
+    fireEvent.change(name, { target: { value: 'qwen' } })
+    name.focus()
+    await leave()
+    expect(leaveDialog()).toBeVisible()
+    expect(name).not.toHaveFocus()
+    fireEvent.click(button('modelServing.services.leave.stay'))
+    await waitFor(() => expect(name).toHaveFocus())
+    expect(path()).toBe('/form')
+    expect(name).toHaveValue('qwen')
+
+    // Put back as it was, choices included.
+    chooseMode('pd')
+    chooseMode('single')
+    fireEvent.change(name, { target: { value: '' } })
+    await leave()
+    expect(path()).toBe('/elsewhere')
+  })
+
+  it('asks over the open preview, which staying keeps', async () => {
+    chooseModel()
+    fireEvent.change(document.getElementById('inference-name')!, {
+      target: { value: 'qwen' },
+    })
+    fireEvent.click(button('modelServing.services.preview.open'))
+    await screen.findByText('modelServing.services.preview.title')
+
+    await leave()
+    fireEvent.click(button('modelServing.services.leave.stay'))
+    await waitFor(() => expect(leaveDialog()).not.toBeInTheDocument())
+    expect(
+      screen.getByText('modelServing.services.preview.title')
+    ).toBeVisible()
   })
 })
 
@@ -407,14 +467,12 @@ describe('ServiceConfigForm when editing', () => {
     Element.prototype.hasPointerCapture = vi.fn(() => false)
     Element.prototype.releasePointerCapture = vi.fn()
     updateInferenceService.mockResolvedValue({})
-    render(
-      <MemoryRouter>
-        <ServiceConfigForm
-          initial={formValuesFromRequest(recordedPD, SGLANG_ENGINE)}
-          options={SERVICE_OPTIONS}
-          editing
-        />
-      </MemoryRouter>
+    renderForm(
+      <ServiceConfigForm
+        initial={formValuesFromRequest(recordedPD, SGLANG_ENGINE)}
+        options={SERVICE_OPTIONS}
+        editing
+      />
     )
   })
 
@@ -476,5 +534,17 @@ describe('ServiceConfigForm when editing', () => {
         { key: 'nvidia.com/gpu', operator: 'Exists', effect: 'NoSchedule' },
       ],
     })
+    await waitFor(() =>
+      expect(path()).toBe('/model-serving/services/ai/qwen-pd')
+    )
+    expect(leaveDialog()).not.toBeInTheDocument()
+  })
+
+  it('asks before dropping an edit', async () => {
+    fireEvent.change(imageInput()!, { target: { value: 'my/sglang:next' } })
+    await leave()
+    expect(leaveDialog()).toBeVisible()
+    fireEvent.click(button('modelServing.services.leave.confirm'))
+    await waitFor(() => expect(path()).toBe('/elsewhere'))
   })
 })

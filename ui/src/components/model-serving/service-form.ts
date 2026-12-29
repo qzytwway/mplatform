@@ -7,6 +7,7 @@ import type {
   InferenceRuntime,
   LLMDImages,
   PDRoleRequest,
+  ServedModel,
   TaintEffect,
   Toleration,
 } from '@/lib/api/model-serving'
@@ -381,5 +382,22 @@ export function formValuesFromRequest(
       proxyImage: request.llmd?.proxyImage ?? '',
       sidecarImage: request.llmd?.sidecarImage ?? '',
     },
+  }
+}
+
+// Fills the form for a new service with the settings of a recorded one. The
+// name is left to choose, and so is a model that is no longer registered.
+export function copyFormValues(
+  request: CreateInferenceServiceRequest,
+  engine: Engine,
+  models: Pick<ServedModel, 'id'>[]
+): ServiceFormValues {
+  const values = formValuesFromRequest(request, engine)
+  return {
+    ...values,
+    name: '',
+    modelId: models.some((model) => model.id === request.modelId)
+      ? values.modelId
+      : '',
   }
 }

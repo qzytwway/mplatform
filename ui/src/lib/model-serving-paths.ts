@@ -13,6 +13,9 @@ export const MODEL_SERVING_PATHS = {
   overview: `${ROOT}/overview`,
   services: SERVICES,
   serviceCreate: `${SERVICES}/create`,
+  // The create page, filled in from a service.
+  serviceCopy: (cluster: string, namespace: string, name: string) =>
+    `${SERVICES}/create?${new URLSearchParams({ cluster, namespace, from: name })}`,
   service: (namespace: string, name: string) =>
     `${SERVICES}/${namespace}/${name}`,
   serviceEdit: (namespace: string, name: string) =>

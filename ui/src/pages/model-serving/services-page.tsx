@@ -205,6 +205,23 @@ export function ServicesPage() {
     () => [
       {
         label: (
+          <div className="inline-flex items-center gap-2">
+            <IconCopy className="h-4 w-4" />
+            {t('modelServing.services.copy')}
+          </div>
+        ),
+        onClick: (service) =>
+          currentCluster &&
+          navigate(
+            MODEL_SERVING_PATHS.serviceCopy(
+              currentCluster,
+              service.namespace,
+              service.name
+            )
+          ),
+      },
+      {
+        label: (
           <div className="inline-flex items-center gap-2 text-destructive">
             <IconTrash className="h-4 w-4" />
             {t('common.actions.delete')}
@@ -213,7 +230,7 @@ export function ServicesPage() {
         onClick: (service) => setDeletingService(service),
       },
     ],
-    [t]
+    [t, navigate, currentCluster]
   )
 
   const handleDelete = async () => {

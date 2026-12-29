@@ -1,3 +1,4 @@
+import { useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Button } from '@/components/ui/button'
@@ -16,6 +17,8 @@ interface ConfirmDialogProps {
   title: string
   description: string
   confirmLabel: string
+  // Cancel unless given.
+  cancelLabel?: string
   onConfirm: () => void
   isPending: boolean
 }
@@ -26,14 +29,26 @@ export function ConfirmDialog({
   title,
   description,
   confirmLabel,
+  cancelLabel,
   onConfirm,
   isPending,
 }: ConfirmDialogProps) {
   const { t } = useTranslation()
+  // Radix returns the focus only to a DialogTrigger, which this has none of.
+  const focusedBefore = useRef<Element | null>(null)
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent
+        className="sm:max-w-md"
+        onOpenAutoFocus={() => {
+          focusedBefore.current = document.activeElement
+        }}
+        onCloseAutoFocus={() => {
+          if (focusedBefore.current instanceof HTMLElement)
+            focusedBefore.current.focus()
+        }}
+      >
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>{description}</DialogDescription>
@@ -44,7 +59,7 @@ export function ConfirmDialog({
             variant="outline"
             onClick={() => onOpenChange(false)}
           >
-            {t('common.actions.cancel')}
+            {cancelLabel ?? t('common.actions.cancel')}
           </Button>
           <Button
             variant="destructive"
