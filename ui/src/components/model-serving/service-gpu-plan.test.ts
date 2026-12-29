@@ -67,7 +67,7 @@ describe('gpuFit', () => {
       },
       [node('a', 1), node('b', 1)]
     )
-    expect(fit).toEqual({ free: 2, placeable: 0, fits: false })
+    expect(fit).toMatchObject({ free: 2, placeable: 0, fits: false })
   })
 
   it('fits pods onto the free GPUs', () => {
@@ -80,7 +80,7 @@ describe('gpuFit', () => {
       },
       [node('a', 4), node('b', 8)]
     )
-    expect(fit).toEqual({ free: 12, placeable: 2, fits: true })
+    expect(fit).toMatchObject({ free: 12, placeable: 2, fits: true })
   })
 
   it('counts a huge replica count without building one entry per pod', () => {
@@ -93,7 +93,7 @@ describe('gpuFit', () => {
       },
       [node('a', 8)]
     )
-    expect(fit).toEqual({ free: 8, placeable: 8, fits: false })
+    expect(fit).toMatchObject({ free: 8, placeable: 8, fits: false })
   })
 
   it('skips nodes that are not ready, of another type, or not the chosen node', () => {
@@ -111,5 +111,23 @@ describe('gpuFit', () => {
     }
     expect(gpuFit(values, nodes)?.free).toBe(16)
     expect(gpuFit({ ...values, nodeName: 'c' }, nodes)?.free).toBe(8)
+  })
+
+  it('says how many GPUs it expects to take on each node', () => {
+    const fit = gpuFit(
+      {
+        ...base,
+        mode: 'single',
+        modeValues: modeValues({ replicas: '2' }),
+        gpuCount: '2',
+      },
+      [node('a', 8), node('b', 3), node('c', 1)]
+    )
+    // The fullest node that has room goes first, as in the count above.
+    expect(fit?.nodes).toEqual([
+      { name: 'a', product: '', allocatable: 8, allocated: 0, planned: 2 },
+      { name: 'b', product: '', allocatable: 8, allocated: 5, planned: 2 },
+      { name: 'c', product: '', allocatable: 8, allocated: 7, planned: 0 },
+    ])
   })
 })

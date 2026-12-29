@@ -52,8 +52,6 @@ function renderPD(
   render(
     <ServiceModeFields
       mode="pd"
-      onModeChange={() => {}}
-      blockers={{ single: undefined, multi: undefined, pd: undefined }}
       values={{ ...VALUES, ...patch }}
       onValuesChange={onValuesChange}
       engine={runtime === 'vllm' ? VLLM_ENGINE : SGLANG_ENGINE}

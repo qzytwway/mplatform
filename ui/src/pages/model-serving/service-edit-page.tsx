@@ -51,11 +51,11 @@ export function ServiceEditPage() {
       return (
         <p className="text-sm text-destructive">{translateError(failure, t)}</p>
       )
-    return <Skeleton className="h-96 w-full max-w-4xl" />
+    return <Skeleton className="h-96 w-full rounded-2xl" />
   }
 
   return (
-    <div className="flex flex-col gap-4">
+    <div data-soft-ground className="flex flex-col gap-4">
       <Link
         to={MODEL_SERVING_PATHS.service(namespace, name)}
         className="inline-flex w-fit items-center gap-1 text-sm text-muted-foreground hover:text-foreground"

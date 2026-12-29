@@ -64,18 +64,14 @@ vi.mock('@/lib/api/model-serving', () => ({
 
 const VLLM_PD_IMAGE = VLLM_ENGINE.pdImage
 
-// Opens a Radix Select from the keyboard, which jsdom supports, and picks
-// an option.
-function choose(label: string, option: string) {
-  fireEvent.keyDown(screen.getByLabelText(label), { key: 'Enter' })
-  fireEvent.click(screen.getByRole('option', { name: option }))
-}
-
+const pick = (name: string) =>
+  fireEvent.click(screen.getByRole('radio', { name }))
 const imageInput = () => document.getElementById('inference-image')
-const chooseMode = (mode: string) =>
-  choose('modelServing.services.mode', `modelServing.services.modes.${mode}`)
-const chooseRuntime = (runtime: string) =>
-  choose('modelServing.services.runtime', runtime)
+const chooseModel = () => pick('qwen')
+const chooseMode = (mode: string) => pick(`modelServing.services.modes.${mode}`)
+const chooseRuntime = (runtime: string) => pick(runtime)
+const moreSettings = () =>
+  screen.getByRole('button', { name: /modelServing\.services\.panels\.more/ })
 
 describe('ServiceConfigForm when creating', () => {
   beforeEach(() => {
@@ -115,6 +111,7 @@ describe('ServiceConfigForm when creating', () => {
   it('says which network a service that spans nodes runs over', () => {
     const line = (key: string) =>
       screen.queryByText(`modelServing.services.${key}`)
+    fireEvent.click(moreSettings())
     // A single node talks to no other.
     expect(line('networkPlain')).not.toBeInTheDocument()
 
@@ -136,25 +133,21 @@ describe('ServiceConfigForm when creating', () => {
   })
 
   it('offers PD with vLLM', () => {
-    fireEvent.keyDown(screen.getByLabelText('modelServing.services.mode'), {
-      key: 'Enter',
-    })
-
     expect(
-      screen.getByRole('option', { name: 'modelServing.services.modes.pd' })
-    ).not.toHaveAttribute('aria-disabled', 'true')
+      screen.getByRole('radio', { name: 'modelServing.services.modes.pd' })
+    ).toBeEnabled()
   })
 
   it('says why Create is disabled until a model is chosen', () => {
     const create = screen.getByRole('button', {
-      name: 'common.actions.create',
+      name: 'modelServing.services.preview.open',
     })
     const reason = screen.getByText('modelServing.services.incomplete.model')
 
     expect(create).toBeDisabled()
     expect(create).toHaveAttribute('aria-describedby', reason.id)
 
-    choose('modelServing.services.model', 'qwen (modelServing.modelTypes.chat)')
+    chooseModel()
     expect(create).toBeEnabled()
     expect(create).not.toHaveAttribute('aria-describedby')
     expect(
@@ -190,6 +183,15 @@ describe('ServiceConfigForm when creating', () => {
     ).not.toBeInTheDocument()
   })
 
+  it('unfolds the settings when the browser rejects one of them', () => {
+    expect(moreSettings()).toHaveAttribute('aria-expanded', 'false')
+    expect(imageInput()).not.toBeVisible()
+
+    fireEvent.invalid(imageInput()!)
+    expect(moreSettings()).toHaveAttribute('aria-expanded', 'true')
+    expect(imageInput()).toBeVisible()
+  })
+
   it('follows the runtime in PD mode', () => {
     const prefillNodes = () =>
       document.getElementById('inference-prefill-group-size')
@@ -208,7 +210,7 @@ describe('ServiceConfigForm when creating', () => {
 
   it('blocks vLLM PD roles that run different images', () => {
     const create = () =>
-      screen.getByRole('button', { name: 'common.actions.create' })
+      screen.getByRole('button', { name: 'modelServing.services.preview.open' })
     const advanced = (index: number) =>
       fireEvent.click(
         screen.getAllByText('common.fields.advancedSettings')[index]
@@ -217,7 +219,7 @@ describe('ServiceConfigForm when creating', () => {
       fireEvent.change(document.getElementById(`inference-${role}-image`)!, {
         target: { value },
       })
-    choose('modelServing.services.model', 'qwen (modelServing.modelTypes.chat)')
+    chooseModel()
     chooseMode('pd')
     expect(create()).toBeEnabled()
 
@@ -241,11 +243,11 @@ describe('ServiceConfigForm when creating', () => {
     fireEvent.change(document.getElementById('inference-name')!, {
       target: { value: 'qwen-pd' },
     })
-    choose('modelServing.services.model', 'qwen (modelServing.modelTypes.chat)')
+    chooseModel()
     chooseMode('pd')
 
     fireEvent.click(
-      screen.getByRole('button', { name: 'common.actions.create' })
+      screen.getByRole('button', { name: 'modelServing.services.preview.open' })
     )
     // Creating shows the preview first; only confirming it creates.
     const confirm = await screen.findByRole('button', {
@@ -367,12 +369,8 @@ describe('ServiceConfigForm when editing', () => {
 
   it('saves the edited request under the service name', async () => {
     fireEvent.change(imageInput()!, { target: { value: 'my/sglang:next' } })
-    // Nothing is scheduled yet, so the section starts closed.
-    fireEvent.click(
-      screen.getByRole('button', {
-        name: 'modelServing.services.sections.advanced',
-      })
-    )
+    // An edited service may have set any of it, so it starts open.
+    expect(moreSettings()).toHaveAttribute('aria-expanded', 'true')
     fireEvent.change(document.getElementById('inference-tolerations')!, {
       target: { value: 'nvidia.com/gpu:NoSchedule' },
     })
