@@ -8,6 +8,7 @@ import { WorkbenchPage } from './workbench-page'
 const api = vi.hoisted(() => ({
   gpus: {} as object,
   usage: {} as object,
+  throughput: {} as object,
 }))
 
 const loaded = (data: unknown) => ({ data, isLoading: false, error: null })
@@ -49,6 +50,7 @@ vi.mock('@/components/model-serving/service-health', async (original) => ({
     typeof import('@/components/model-serving/service-health')
   >()),
   useServiceHealth: () => loaded(new Map()),
+  useServiceThroughput: () => api.throughput,
 }))
 vi.mock('@/components/model-serving/workbench-attention', () => ({
   WorkbenchAttention: ({
@@ -85,6 +87,7 @@ const PANELS = [
 describe('WorkbenchPage', () => {
   beforeEach(() => {
     api.gpus = loaded({ items: [] })
+    api.throughput = loaded(new Map())
     api.usage = loaded({
       configured: true,
       items: [
@@ -112,6 +115,15 @@ describe('WorkbenchPage', () => {
     expect(renderPage()).toEqual(['attention nav.gpuResources', ...PANELS])
     expect(screen.getByText('forbidden')).toBeVisible()
     expect(screen.getByText('qwen')).toBeVisible()
+  })
+
+  it('says that the inference metrics failed when only the trends did', () => {
+    api.throughput = failed('timeout')
+
+    expect(renderPage()).toEqual([
+      'attention modelServing.workbench.attention.metrics',
+      ...PANELS,
+    ])
   })
 
   it('explains the missing usage once when Prometheus is not configured', () => {

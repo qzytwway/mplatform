@@ -2775,6 +2775,10 @@
       "firstToken": "P95 first token",
       "runningQueued": "Running / queued",
       "kvCache": "KV cache",
+      "throughputTrend": "{{name}} throughput over time, up to {{max}} tokens/s",
+      "noTrend": "No trend yet",
+      "replicasReady": "{{ready}}/{{replicas}} replicas ready",
+      "showAllServices": "Show all {{count}}",
       "status": {
         "notReady": "Not ready",
         "attention": "Needs attention",

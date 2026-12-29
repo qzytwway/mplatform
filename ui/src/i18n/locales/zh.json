@@ -2773,6 +2773,10 @@
       "firstToken": "P95 首 Token",
       "runningQueued": "运行 / 排队",
       "kvCache": "KV Cache",
+      "throughputTrend": "{{name}} 的吞吐走势，最高 {{max}} tok/s",
+      "noTrend": "暂无走势",
+      "replicasReady": "{{ready}}/{{replicas}} 副本就绪",
+      "showAllServices": "查看全部 {{count}} 个",
       "status": {
         "notReady": "未就绪",
         "attention": "需关注",
