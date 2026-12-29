@@ -3,6 +3,7 @@ import { CircleSlash, Settings } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
 
+import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 
 type UnavailableKind = 'prometheus' | 'alertmanager' | 'logs' | 'dashboards'
@@ -35,11 +36,13 @@ const SETTINGS_LINKS: Record<UnavailableKind, { tab: string; label: string }> =
 interface ObservabilityUnavailableProps {
   kind: UnavailableKind
   error?: Error | null
+  className?: string
 }
 
 export function ObservabilityUnavailable({
   kind,
   error,
+  className,
 }: ObservabilityUnavailableProps) {
   const { t } = useTranslation()
   const { user } = useAuth()
@@ -50,7 +53,12 @@ export function ObservabilityUnavailable({
   const isAdmin = user?.roles?.some((role) => role.name === 'admin')
 
   return (
-    <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed px-6 py-14 text-center">
+    <div
+      className={cn(
+        'flex flex-col items-center gap-3 rounded-xl border border-dashed px-6 py-14 text-center',
+        className
+      )}
+    >
       <CircleSlash className="size-8 text-muted-foreground" />
       <h2 className="text-base font-semibold">
         {notConfigured

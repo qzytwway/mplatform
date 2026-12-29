@@ -23,6 +23,9 @@ export interface ModelUsageSeries {
   configured: boolean
   // Each point is [unix seconds, tokens used in that step].
   series: { caller: string; points: [number, number][] }[]
+  // The tokens of all callers together.
+  input: [number, number][]
+  output: [number, number][]
 }
 
 export function useModelUsage(start: number, end: number) {

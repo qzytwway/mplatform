@@ -1,13 +1,7 @@
-import { useMemo, useState } from 'react'
-import {
-  IconAlertTriangle,
-  IconChevronRight,
-  IconLayoutDashboard,
-  IconListDetails,
-  IconPlus,
-} from '@tabler/icons-react'
+import { useMemo } from 'react'
+import { IconPlus } from '@tabler/icons-react'
 import { useTranslation } from 'react-i18next'
-import { Link, useNavigate } from 'react-router-dom'
+import { useNavigate } from 'react-router-dom'
 
 import { useModelCallers } from '@/lib/api/model-gateway'
 import {
@@ -19,30 +13,23 @@ import { useModelUsage, useModelUsageSeries } from '@/lib/api/model-usage'
 import { usePrometheusQuery } from '@/lib/api/prometheus'
 import { ENGINE_METRICS } from '@/lib/engine-metrics'
 import { MODEL_SERVING_PATHS } from '@/lib/model-serving-paths'
-import { cn, translateError } from '@/lib/utils'
+import { translateError } from '@/lib/utils'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from '@/components/ui/collapsible'
 import { Skeleton } from '@/components/ui/skeleton'
-import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 import { EmptyState } from '@/components/model-serving/empty-state'
-import { Section } from '@/components/model-serving/section'
 import {
-  formatMs,
   serviceKey,
   serviceStatus,
   useServiceHealth,
   type ServiceHealth,
   type ServiceStatus,
 } from '@/components/model-serving/service-health'
-import { UsageTrend } from '@/components/model-serving/usage-trend'
+import { SoftPanel } from '@/components/model-serving/soft-panel'
 import { WorkbenchAttention } from '@/components/model-serving/workbench-attention'
 import { WorkbenchGPUNodes } from '@/components/model-serving/workbench-gpu-nodes'
 import { WorkbenchServicesTable } from '@/components/model-serving/workbench-services-table'
+import { WorkbenchUsagePanel } from '@/components/model-serving/workbench-usage-panel'
 import { ObservabilityUnavailable } from '@/components/observability/observability-unavailable'
 import { TimeWindowControls } from '@/components/observability/time-window-controls'
 import { useTimeWindow } from '@/components/observability/use-time-window'
@@ -53,11 +40,6 @@ const SECONDS_PER_MINUTE = 60
 const CURRENT_RATE_WINDOW_SECONDS = 5 * SECONDS_PER_MINUTE
 const TOP_MODELS = 5
 const NEAR_LIMIT_RATIO = 0.9
-const LAYOUT_STORAGE_KEY = 'model-serving-workbench-layout'
-
-// The overview leads with the stats; issues first leads with what needs
-// attention and folds the usage away.
-type WorkbenchLayout = 'overview' | 'issues'
 
 // The 95th percentile time to first token across the platform's services.
 // Prefill pods of PD services never return the first token to the client.
@@ -65,64 +47,9 @@ function ttftQuery(seconds: number) {
   return `histogram_quantile(0.95, sum by (le) (rate({__name__=~"${ENGINE_METRICS.firstTokenBuckets}", inference_service!="", inference_role!="prefill"}[${seconds}s])))`
 }
 
-interface Stat {
-  label: string
-  value: string
-  detail: string
-  to?: string
-  // Whether the detail reports a problem.
-  alert?: boolean
-}
-
-// The stats as one strip of cells, each a link where the stat has a page.
-function StatStrip({ stats }: { stats: Stat[] }) {
-  return (
-    <section className="grid grid-cols-5 divide-x border-y">
-      {stats.map(({ label, value, detail, to, alert }) => {
-        const content = (
-          <>
-            <span className="text-sm text-muted-foreground">{label}</span>
-            <span className="font-mono text-2xl font-semibold tabular-nums">
-              {value}
-            </span>
-            <span
-              className={cn(
-                'text-sm tabular-nums',
-                alert ? 'text-destructive' : 'text-muted-foreground'
-              )}
-            >
-              {detail}
-            </span>
-          </>
-        )
-        const className = 'flex min-w-0 flex-col gap-1 px-5 py-4'
-        return to ? (
-          <Link
-            key={label}
-            to={to}
-            className={cn(className, 'hover:bg-muted/50')}
-          >
-            {content}
-          </Link>
-        ) : (
-          <div key={label} className={className}>
-            {content}
-          </div>
-        )
-      })}
-    </section>
-  )
-}
-
 export function WorkbenchPage() {
   const { t, i18n } = useTranslation()
   const navigate = useNavigate()
-  const [layout, setLayout] = useState<WorkbenchLayout>(() =>
-    localStorage.getItem(LAYOUT_STORAGE_KEY) === 'overview'
-      ? 'overview'
-      : 'issues'
-  )
-  const [usageOpen, setUsageOpen] = useState(false)
   const timeWindow = useTimeWindow('24h')
   const services = useInferenceServices()
   const { data: status } = useModelServingStatus()
@@ -159,16 +86,8 @@ export function WorkbenchPage() {
     [i18n.language]
   )
 
-  const changeLayout = (value: string) => {
-    // The toggle group reports an empty value when its item is clicked again.
-    if (value !== 'overview' && value !== 'issues') return
-    setLayout(value)
-    localStorage.setItem(LAYOUT_STORAGE_KEY, value)
-  }
-
   const serviceItems = services.data?.items ?? []
   const readyServices = serviceItems.filter((service) => service.ready).length
-  const runningServices = serviceItems.filter((service) => !service.stopped)
   const statusCounts = serviceItems.reduce<Record<ServiceStatus, number>>(
     (counts, service) => {
       const status = serviceStatus(
@@ -180,54 +99,7 @@ export function WorkbenchPage() {
     { notReady: 0, attention: 0, ok: 0, stopped: 0 }
   )
 
-  const gpuTotals = (gpus.data?.items ?? []).reduce(
-    (totals, node) => {
-      const key = node.mode === 'vgpu' ? 'vgpu' : 'whole'
-      return {
-        ...totals,
-        [key]: {
-          capacity: totals[key].capacity + node.capacity,
-          allocated: totals[key].allocated + node.allocated,
-        },
-      }
-    },
-    {
-      whole: { capacity: 0, allocated: 0 },
-      vgpu: { capacity: 0, allocated: 0 },
-    }
-  )
-  // Whole GPUs and vGPUs are counted apart; vGPUs lead only when the cluster
-  // has no node in whole mode.
-  const gpuShown = gpuTotals.whole.capacity ? gpuTotals.whole : gpuTotals.vgpu
-  const gpuPercent = gpuShown.capacity
-    ? Math.round((gpuShown.allocated / gpuShown.capacity) * 100)
-    : 0
-  const gpuDetail = () => {
-    if (!gpuShown.capacity) return t('modelServing.workbench.noGPUs')
-    if (gpuShown === gpuTotals.vgpu)
-      return t('modelServing.workbench.vgpuOnly', { percent: gpuPercent })
-    const idle = t('modelServing.workbench.gpuIdle', {
-      percent: gpuPercent,
-      count: gpuTotals.whole.capacity - gpuTotals.whole.allocated,
-    })
-    if (!gpuTotals.vgpu.capacity) return idle
-    return `${idle} · ${t('modelServing.workbench.vgpuAllocated', gpuTotals.vgpu)}`
-  }
-
   const usageItems = useMemo(() => usage.data?.items ?? [], [usage.data])
-  const usageTotals = usageItems.reduce(
-    (totals, item) => ({
-      input: totals.input + item.inputTokens,
-      output: totals.output + item.outputTokens,
-      requests: totals.requests + item.requests,
-      durationMs: totals.durationMs + item.avgDurationMs * item.requests,
-    }),
-    { input: 0, output: 0, requests: 0, durationMs: 0 }
-  )
-  const avgDurationMs = usageTotals.requests
-    ? usageTotals.durationMs / usageTotals.requests
-    : 0
-
   const modelRanking = useMemo(() => {
     const tokens = new Map<string, number>()
     for (const item of usageItems)
@@ -277,16 +149,16 @@ export function WorkbenchPage() {
 
   const unavailable = usage.data && !prometheusConfigured
 
-  // What stands in for a usage section while usage cannot be read.
+  // What stands in for the usage while it cannot be read.
   const usageFallback = usage.isLoading ? (
-    <Skeleton className="h-[240px] w-full" />
+    <Skeleton className="h-80 w-full" />
   ) : usage.error ? (
     <p className="text-sm text-destructive">{translateError(usage.error, t)}</p>
   ) : unavailable ? (
-    <ObservabilityUnavailable kind="prometheus" />
+    <ObservabilityUnavailable kind="prometheus" className="border-0" />
   ) : undefined
 
-  const renderServices = (statusColumn: boolean) => {
+  const renderServices = () => {
     if (services.isLoading) return <Skeleton className="h-48 w-full" />
     if (services.error)
       return (
@@ -301,13 +173,7 @@ export function WorkbenchPage() {
           hint={t('modelServing.services.emptyHint')}
         />
       )
-    return (
-      <WorkbenchServicesTable
-        services={serviceItems}
-        health={health}
-        statusColumn={statusColumn}
-      />
-    )
+    return <WorkbenchServicesTable services={serviceItems} health={health} />
   }
 
   const renderCallers = () => {
@@ -349,7 +215,7 @@ export function WorkbenchPage() {
                     : `${compact.format(rate)} · ${t('modelServing.callers.unlimited')}`}
                 </span>
               </div>
-              <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-muted">
+              <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-muted">
                 <div
                   className={`h-full rounded-full ${nearLimit ? 'bg-warning' : 'bg-chart-1'}`}
                   style={{ width: `${ratio * 100}%` }}
@@ -362,205 +228,54 @@ export function WorkbenchPage() {
     )
   }
 
-  const noData = t('modelServing.workbench.noData')
-
-  const stats: Stat[] = [
-    {
-      label: t('modelServing.workbench.servicesReady'),
-      value: services.data
-        ? `${readyServices} / ${runningServices.length}`
-        : '-',
-      detail: !services.data
-        ? ''
-        : serviceItems.length === 0
-          ? t('modelServing.services.empty')
-          : readyServices === runningServices.length
-            ? t('modelServing.workbench.allReady')
-            : t('modelServing.workbench.notReady', {
-                count: runningServices.length - readyServices,
-              }),
-      to: MODEL_SERVING_PATHS.services,
-      alert: readyServices < runningServices.length,
-    },
-    {
-      label: t('modelServing.workbench.gpuAllocated'),
-      value:
-        gpus.data && gpuShown.capacity
-          ? `${gpuShown.allocated} / ${gpuShown.capacity}`
-          : '-',
-      detail: gpus.data ? gpuDetail() : '',
-      to: MODEL_SERVING_PATHS.gpus,
-    },
-    {
-      label: t('modelServing.workbench.tokens'),
-      value: prometheusConfigured
-        ? compact.format(usageTotals.input + usageTotals.output)
-        : '-',
-      detail: prometheusConfigured
-        ? t('modelServing.workbench.tokensDetail', {
-            input: compact.format(usageTotals.input),
-            output: compact.format(usageTotals.output),
-          })
-        : noData,
-      to: MODEL_SERVING_PATHS.usage,
-    },
-    {
-      label: t('modelServing.workbench.requests'),
-      value: prometheusConfigured
-        ? Math.round(usageTotals.requests).toLocaleString()
-        : '-',
-      detail: usageTotals.requests
-        ? t('modelServing.workbench.avgDuration', {
-            value: formatMs(avgDurationMs),
-          })
-        : noData,
-      to: MODEL_SERVING_PATHS.usage,
-    },
-    {
-      label: t('modelServing.workbench.ttft'),
-      value: Number.isFinite(ttftSeconds) ? formatMs(ttftSeconds * 1000) : '-',
-      detail: Number.isFinite(ttftSeconds)
-        ? t('modelServing.workbench.ttftHint')
-        : noData,
-    },
-  ]
-
-  const renderAttention = (grouped: boolean) => (
-    <WorkbenchAttention
-      services={serviceItems}
-      health={health}
-      gpuNodes={gpus.data?.items ?? []}
-      callers={callers.data?.items ?? []}
-      nearLimitCallers={nearLimitCallers}
-      loading={
-        services.isLoading ||
-        gpus.isLoading ||
-        callers.isLoading ||
-        healthQuery.isLoading
-      }
-      failedSources={[
-        {
-          failed: !!services.error,
-          name: t('nav.inferenceServices'),
-          to: MODEL_SERVING_PATHS.services,
-        },
-        {
-          failed: !!healthQuery.error,
-          name: t('modelServing.workbench.attention.metrics'),
-          to: '/observability/metrics',
-        },
-        {
-          failed: !!gpus.error,
-          name: t('nav.gpuResources'),
-          to: MODEL_SERVING_PATHS.gpus,
-        },
-        {
-          failed: !!callers.error,
-          name: t('nav.gateway'),
-          to: MODEL_SERVING_PATHS.gateway,
-        },
-      ].filter((source) => source.failed)}
-      grouped={grouped}
-    />
-  )
-
-  const renderServicesSection = (issuesFirst: boolean) => (
-    <Section
-      title={t('nav.inferenceServices')}
-      hint={
-        issuesFirst && serviceItems.length > 0
-          ? t('modelServing.workbench.servicesSummary', {
-              total: serviceItems.length,
-              ...statusCounts,
-            })
-          : undefined
-      }
-      link={{
-        to: MODEL_SERVING_PATHS.services,
-        label: t('modelServing.workbench.viewServices'),
-      }}
-    >
-      {renderServices(issuesFirst)}
-    </Section>
-  )
-
-  const usageSections = (
-    <div className="grid grid-cols-1 gap-6 @5xl/main:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)]">
-      <UsageTrend
-        usageSeries={usageSeries}
-        step={timeWindow.step}
-        fallback={usageFallback}
-      />
-      <Section
-        title={t('modelServing.workbench.modelRanking')}
-        link={{
-          to: MODEL_SERVING_PATHS.usage,
-          label: t('modelServing.workbench.viewUsage'),
-        }}
-      >
-        {usageFallback ??
-          (modelRanking.length === 0 ? (
-            <p className="flex h-[240px] items-center justify-center text-sm text-muted-foreground">
-              {t('modelServing.usage.empty')}
-            </p>
-          ) : (
-            <ul className="flex flex-col gap-4">
-              {modelRanking.map(({ model, total }) => (
-                <li key={model} className="text-sm">
-                  <div className="flex items-baseline justify-between gap-3">
-                    <span className="truncate" title={model}>
-                      {model}
-                    </span>
-                    <span className="shrink-0 font-mono tabular-nums">
-                      {compact.format(total)}
-                    </span>
-                  </div>
-                  <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-muted">
-                    <div
-                      className="h-full rounded-full bg-chart-1"
-                      style={{ width: `${(total / topModelTokens) * 100}%` }}
-                    />
-                  </div>
-                </li>
-              ))}
-            </ul>
-          ))}
-      </Section>
-      <Section
-        title={t('modelServing.workbench.callerLimits')}
-        hint={t('modelServing.workbench.callerLimitsHint')}
-        link={{
-          to: MODEL_SERVING_PATHS.gateway,
-          label: t('modelServing.workbench.viewGateway'),
-        }}
-      >
-        {renderCallers()}
-      </Section>
-    </div>
-  )
+  const renderRanking = () => {
+    if (usage.isLoading) return <Skeleton className="h-48 w-full" />
+    if (usage.error)
+      return (
+        <p className="text-sm text-destructive">
+          {translateError(usage.error, t)}
+        </p>
+      )
+    if (modelRanking.length === 0)
+      return (
+        <EmptyState
+          title={
+            unavailable
+              ? t('modelServing.workbench.noData')
+              : t('modelServing.usage.empty')
+          }
+        />
+      )
+    return (
+      <ul className="flex flex-col gap-4">
+        {modelRanking.map(({ model, total }) => (
+          <li key={model} className="text-sm">
+            <div className="flex items-baseline justify-between gap-3">
+              <span className="truncate" title={model}>
+                {model}
+              </span>
+              <span className="shrink-0 font-mono tabular-nums">
+                {compact.format(total)}
+              </span>
+            </div>
+            <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-muted">
+              <div
+                className="h-full rounded-full bg-chart-1"
+                style={{ width: `${(total / topModelTokens) * 100}%` }}
+              />
+            </div>
+          </li>
+        ))}
+      </ul>
+    )
+  }
 
   return (
-    <div className="flex flex-col gap-6">
+    <div data-soft-ground className="flex flex-col gap-6">
       <div className="flex flex-wrap items-center gap-3">
         <h1 className="text-2xl font-bold">
           {t('modelServing.workbench.title')}
         </h1>
-        <ToggleGroup
-          type="single"
-          variant="outline"
-          value={layout}
-          onValueChange={changeLayout}
-          aria-label={t('modelServing.workbench.layout')}
-        >
-          <ToggleGroupItem value="issues" className="gap-1.5 px-3">
-            <IconListDetails className="size-4" />
-            {t('modelServing.workbench.layouts.issues')}
-          </ToggleGroupItem>
-          <ToggleGroupItem value="overview" className="gap-1.5 px-3">
-            <IconLayoutDashboard className="size-4" />
-            {t('modelServing.workbench.layouts.overview')}
-          </ToggleGroupItem>
-        </ToggleGroup>
         <div className="ml-auto flex flex-wrap items-center gap-2">
           <TimeWindowControls timeWindow={timeWindow} />
           <Button
@@ -585,62 +300,101 @@ export function WorkbenchPage() {
         </div>
       </div>
 
-      {layout === 'overview' ? (
-        <>
-          {renderAttention(false)}
-          <StatStrip stats={stats} />
-          {renderServicesSection(false)}
-          {usageSections}
-        </>
-      ) : (
-        <>
-          {renderAttention(true)}
-          <StatStrip stats={stats} />
-          <Section
-            title={t('modelServing.workbench.gpuNodes')}
-            link={{
-              to: MODEL_SERVING_PATHS.gpus,
-              label: t('nav.gpuResources'),
-            }}
-          >
-            <WorkbenchGPUNodes
-              nodes={gpus.data?.items ?? []}
-              loading={gpus.isLoading}
-              error={gpus.error}
-            />
-          </Section>
-          {renderServicesSection(true)}
-          <Collapsible
-            open={usageOpen}
-            onOpenChange={setUsageOpen}
-            className="flex flex-col gap-6"
-          >
-            <CollapsibleTrigger className="flex items-center gap-2 border-y py-3 text-left hover:bg-muted/50">
-              <IconChevronRight
-                className={cn(
-                  'size-4 shrink-0 text-muted-foreground transition-transform',
-                  usageOpen && 'rotate-90'
-                )}
-              />
-              <span className="text-sm font-semibold">
-                {t('modelServing.workbench.usageSection')}
-              </span>
-              <span className="text-xs text-muted-foreground">
-                {t('modelServing.workbench.usageSectionHint')}
-              </span>
-              {nearLimitCallers.length > 0 && (
-                <span className="ml-auto flex items-center gap-1.5 text-xs text-warning">
-                  <IconAlertTriangle className="size-4" />
-                  {t('modelServing.workbench.callersNearLimit', {
-                    count: nearLimitCallers.length,
-                  })}
-                </span>
-              )}
-            </CollapsibleTrigger>
-            <CollapsibleContent>{usageSections}</CollapsibleContent>
-          </Collapsible>
-        </>
-      )}
+      <WorkbenchAttention
+        services={serviceItems}
+        health={health}
+        gpuNodes={gpus.data?.items ?? []}
+        callers={callers.data?.items ?? []}
+        nearLimitCallers={nearLimitCallers}
+        loading={
+          services.isLoading ||
+          gpus.isLoading ||
+          callers.isLoading ||
+          healthQuery.isLoading
+        }
+        failedSources={[
+          {
+            failed: !!services.error,
+            name: t('nav.inferenceServices'),
+            to: MODEL_SERVING_PATHS.services,
+          },
+          {
+            failed: !!healthQuery.error,
+            name: t('modelServing.workbench.attention.metrics'),
+            to: '/observability/metrics',
+          },
+          {
+            failed: !!gpus.error,
+            name: t('nav.gpuResources'),
+            to: MODEL_SERVING_PATHS.gpus,
+          },
+          {
+            failed: !!callers.error,
+            name: t('nav.gateway'),
+            to: MODEL_SERVING_PATHS.gateway,
+          },
+        ].filter((source) => source.failed)}
+      />
+
+      <div className="grid grid-cols-1 gap-6 @5xl/main:grid-cols-[minmax(0,1fr)_21rem]">
+        <WorkbenchUsagePanel
+          items={usageItems}
+          firstTokenSeconds={
+            Number.isFinite(ttftSeconds) ? ttftSeconds : undefined
+          }
+          series={usageSeries}
+          step={timeWindow.step}
+          formatTokens={compact.format}
+          fallback={usageFallback}
+        />
+        <WorkbenchGPUNodes
+          nodes={gpus.data?.items ?? []}
+          loading={gpus.isLoading}
+          error={gpus.error}
+        />
+      </div>
+
+      <SoftPanel
+        title={t('nav.inferenceServices')}
+        hint={
+          serviceItems.length > 0
+            ? t('modelServing.workbench.servicesSummary', {
+                total: serviceItems.length,
+                ready: readyServices,
+                notReady: statusCounts.notReady,
+                attention: statusCounts.attention,
+              })
+            : undefined
+        }
+        link={{
+          to: MODEL_SERVING_PATHS.services,
+          label: t('modelServing.workbench.viewServices'),
+        }}
+      >
+        {renderServices()}
+      </SoftPanel>
+
+      <div className="grid grid-cols-1 gap-6 @3xl/main:grid-cols-2">
+        <SoftPanel
+          title={t('modelServing.workbench.modelRanking')}
+          link={{
+            to: MODEL_SERVING_PATHS.usage,
+            label: t('modelServing.workbench.viewUsage'),
+          }}
+        >
+          {renderRanking()}
+        </SoftPanel>
+        <SoftPanel
+          title={t('modelServing.workbench.callerLimits')}
+          hint={t('modelServing.workbench.callerLimitsHint')}
+          link={{
+            to: MODEL_SERVING_PATHS.gateway,
+            label: t('modelServing.workbench.viewGateway'),
+          }}
+        >
+          {renderCallers()}
+        </SoftPanel>
+      </div>
     </div>
   )
 }

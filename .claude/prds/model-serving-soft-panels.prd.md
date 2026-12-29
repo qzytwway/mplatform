@@ -58,7 +58,7 @@
 | # | Milestone | Outcome | Status | Plan |
 |---|---|---|---|---|
 | 1 | 创建推理服务改版 | 主要选择一目了然，提交前能看到会占用哪些 GPU，页面没有分隔横线 | complete | `.claude/plans/model-serving-soft-panels.plan.md` |
-| 2 | 工作台总览图表 | 打开工作台先看到问题，再看到用量走势和 GPU 占用图 | pending | — |
+| 2 | 工作台总览图表 | 打开工作台先看到问题，再看到用量走势和 GPU 占用图 | complete | `.claude/plans/model-serving-soft-panels-workbench.plan.md` |
 | 3 | 模型状态图表 | 每个模型都有状态、吞吐走势和缓存占用，有问题的排在前面 | pending | — |
 
 ## Open Questions

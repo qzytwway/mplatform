@@ -145,7 +145,7 @@ Density is operator density. Overview figures sit in strips divided by hairline 
 
 The world is new and was applied to the shell and the three densest overview surfaces (model-serving Workbench, cluster overview, workload and Pod detail summaries). Many secondary panels (charts, events, information blocks, forms, list pages) still use the inherited shadcn Card container; that is legacy, not the pattern for new surfaces.
 
-The world is moving from hairlines to soft panels, starting with model serving. The create and edit pages of an inference service are the first on them; the rest of model serving follows. Everywhere else, the ruled vocabulary below still holds.
+The world is moving from hairlines to soft panels, starting with model serving. The create and edit pages of an inference service and the Workbench are on them; the rest of model serving follows. Everywhere else, the ruled vocabulary below still holds.
 
 **Key Characteristics:**
 - Steel-tinted neutrals (hue 262) in both themes; no zero-chroma grey.
@@ -197,7 +197,7 @@ A steel-ink palette: one cool blue-steel hue across all neutrals, with four stat
 ### Hierarchy
 - **Page title** (700, 1.5rem): one per page, in the title row beside the page actions.
 - **Figure, large** (mono 600, 1.875rem, tabular): headline counts in the cluster overview strip.
-- **Figure, medium** (mono 600, 1.5rem, tabular): the Workbench stat strip.
+- **Figure, medium** (mono 600, 1.5rem, tabular): panel totals such as the GPUs allocated on the Workbench.
 - **Figure, small** (mono 600, 1.125rem, tabular): values in resource-detail summary strips.
 - **Section title** (600, 0.875rem): section headers on overview surfaces and the severity band header.
 - **Body** (400, 0.875rem): rows, detail lines, empty states.
@@ -239,16 +239,16 @@ Standard shadcn buttons recoloured by the steel tokens.
 - **Focus:** a 3px steel ring at 50% around the control.
 
 ### Ruled Figure Strip (signature)
-The default for summary measurements (Workbench stats, cluster overview counts, workload and Pod summaries). One grid of cells bounded by a rule above and below, with a vertical hairline between cells and no per-cell border, background or radius. Each cell: muted label, mono tabular figure, optional detail line. The detail line turns Critical Red when it reports a problem (for example "2 not ready"); otherwise it is muted, with a green check for "all ready". Cells that have a page are links and take a faint muted hover fill.
+The default for summary measurements on ruled pages (cluster overview counts, workload and Pod summaries). One grid of cells bounded by a rule above and below, with a vertical hairline between cells and no per-cell border, background or radius. Each cell: muted label, mono tabular figure, optional detail line. The detail line turns Critical Red when it reports a problem (for example "2 not ready"); otherwise it is muted, with a green check for "all ready". Cells that have a page are links and take a faint muted hover fill.
 
 ### Severity Band (signature)
-The first thing under the title row on the Workbench. A full-width bordered block (4px corners) whose border and fill come from the worst live item: critical gives a 10% red tint with a 40% red border (20% / 60% in dark), warning gives the same in amber (15% / 55% in dark), and clear gives a hairline border only with a green "all good" line. The header row (section title and count badge) takes the band's border colour for its divider. Items are grouped under small status-coloured headings ("Critical 1") and each item is a link row with a status glyph and its action.
+The first thing under the title row on the Workbench. A full-width borderless block (16px corners) whose fill comes from the worst live item: critical mixes 10% red into Surface White (20% in dark), warning 10% amber (15% in dark), and clear is a plain white line with a green check. The header holds the count as a large mono figure in the status colour. Items flow in up to three columns, the critical ones first, each a link with a status glyph whose shape tells critical from warning. Their text wraps rather than truncates, since the figure that matters often comes last. Past six items the rest wait behind "Show all".
 
 ### Sections
 A header row over a hairline rule, then content. No container. Collapsible groups use a ruled row (top and bottom hairlines) with a rotating chevron as the trigger.
 
 ### Capacity Rows
-GPU nodes as list rows: a 6px status dot, the node name, a muted type hint, and the allocation as a mono "allocated / capacity" figure on the right, over a 6px rounded capacity bar (Capacity Steel on a muted track).
+GPU nodes as list rows: the node name, a muted type hint (or "Not ready" in Critical Red), and the allocation as a mono "allocated / capacity" figure on the right, over one square per GPU (`GPUCells`): Capacity Steel in use, faint ink free, a red tint for the ones out of reach. Past 16 GPUs the squares become one bar. A steel ring beside the total shows the share allocated.
 
 ### Navigation
 - **Rail:** the deep steel sidebar in both themes. Group headings and collapsible group triggers use rail ink at 70%; open groups go full rail ink and medium weight.
@@ -257,11 +257,12 @@ GPU nodes as list rows: a 6px status dot, the node name, a muted type hint, and 
 - **Header:** current cluster shown before the breadcrumb, separated by vertical hairlines.
 
 ### Soft Panels (model serving)
-For pages moved off hairlines, today the create and edit pages of an inference service.
+For pages moved off hairlines, today the create and edit pages of an inference service and the Workbench, whose services table keeps its row rules until charts replace it.
 - **Ground:** the page root carries `data-soft-ground`, which turns the main panel and its header to Steel Ground.
-- **Panel:** `SoftPanel`: Surface White, 16px corners, 24px padding, a 16px semibold title, no border or shadow. A group inside a panel is a muted fill with 12px corners (`data-soft-inset`).
+- **Panel:** `SoftPanel`: Surface White, 16px corners, 24px padding, a 16px semibold title with an optional muted hint and a link at the right, no border or shadow. A group inside a panel is a muted fill with 12px corners (`data-soft-inset`).
 - **Fields:** filled with the muted steel and a faint edge, set once in `ui/src/styles/base.css`; focus keeps the steel ring.
 - **Choices:** `ChoiceGroup` shows a few options at once, as cards (with a picture or a line of help) or as segments. The chosen card takes the primary fill and a check, the chosen segment a raised fill and heavier type, so neither relies on colour alone. A blocked card says why.
+- **Trend panel:** the total as the largest mono figure, supporting figures beside it, then filled lines over time. Series take steel and blue chart colours, named with their totals in a legend.
 - **Launch panel:** one deep steel panel beside the form, dark in both themes, holds the figure that decides the outcome (GPUs, up to 60px mono) and the actions. GPUs are squares in steel: in use, this service, free. That is an allocation, not a status, so it takes no status hue. On a narrow page it becomes a bar under the form.
 
 ### Cards / Containers (legacy)

@@ -145,7 +145,7 @@ func (h *Handler) GetUsageSeries(c *gin.Context) {
 		return
 	}
 	if cs.PromClient == nil {
-		c.JSON(http.StatusOK, gin.H{"configured": false, "series": []usageSeries{}})
+		c.JSON(http.StatusOK, gin.H{"configured": false, "series": []usageSeries{}, "input": [][2]float64{}, "output": [][2]float64{}})
 		return
 	}
 	ctx, cancel := context.WithTimeout(c.Request.Context(), usageQueryTimeout)
@@ -153,6 +153,8 @@ func (h *Handler) GetUsageSeries(c *gin.Context) {
 	// Embedding requests never create the output counter, so the two are
 	// queried apart and added here.
 	tokens := map[string]map[float64]float64{}
+	// The tokens of all callers per metric.
+	totals := map[string]map[float64]float64{inputTokenMetric: {}, outputTokenMetric: {}}
 	for _, metric := range []string{inputTokenMetric, outputTokenMetric} {
 		// A step as short as the scrape interval holds too few samples to
 		// measure an increase, so the rate over a wider window is scaled to it.
@@ -170,19 +172,31 @@ func (h *Handler) GetUsageSeries(c *gin.Context) {
 				tokens[caller] = map[float64]float64{}
 			}
 			for _, sample := range stream.Values {
-				tokens[caller][float64(sample.Timestamp.Unix())] += float64(sample.Value)
+				timestamp := float64(sample.Timestamp.Unix())
+				tokens[caller][timestamp] += float64(sample.Value)
+				totals[metric][timestamp] += float64(sample.Value)
 			}
 		}
 	}
 	series := make([]usageSeries, 0, len(tokens))
 	for caller, byTime := range tokens {
-		points := make([][2]float64, 0, len(byTime))
-		for timestamp, value := range byTime {
-			points = append(points, [2]float64{timestamp, math.Round(value)})
-		}
-		sort.Slice(points, func(i, j int) bool { return points[i][0] < points[j][0] })
-		series = append(series, usageSeries{Caller: caller, Points: points})
+		series = append(series, usageSeries{Caller: caller, Points: usagePoints(byTime)})
 	}
 	sort.Slice(series, func(i, j int) bool { return series[i].Caller < series[j].Caller })
-	c.JSON(http.StatusOK, gin.H{"configured": true, "series": series})
+	c.JSON(http.StatusOK, gin.H{
+		"configured": true,
+		"series":     series,
+		"input":      usagePoints(totals[inputTokenMetric]),
+		"output":     usagePoints(totals[outputTokenMetric]),
+	})
+}
+
+// usagePoints lists the tokens used per timestamp in order of time.
+func usagePoints(byTime map[float64]float64) [][2]float64 {
+	points := make([][2]float64, 0, len(byTime))
+	for timestamp, value := range byTime {
+		points = append(points, [2]float64{timestamp, math.Round(value)})
+	}
+	sort.Slice(points, func(i, j int) bool { return points[i][0] < points[j][0] })
+	return points
 }
