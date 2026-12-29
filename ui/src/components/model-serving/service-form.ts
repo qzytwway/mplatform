@@ -19,6 +19,11 @@ export const defaultImage = (engine: Engine, mode: DeploymentMode) =>
 // Radix Select items cannot have an empty value.
 export const ANY_NODE = '__any__'
 
+// A positive Kubernetes quantity such as 500m, 32Gi or 1e3, or nothing: what
+// the backend accepts once the spaces around it are trimmed. An input pattern.
+export const QUANTITY_PATTERN =
+  '\\s*(\\+?(?=[0-9.]*[1-9])([0-9]+\\.?[0-9]*|\\.[0-9]+)([numkMGTPE]|[KMGTPE]i|[eE][+\\-]?[0-9]+)?)?\\s*'
+
 export type VGPUMemoryUnit = 'mib' | 'percentage'
 
 // Text fields hold one entry per line: KEY=VALUE labels and tolerations in

@@ -113,6 +113,36 @@ describe('gpuFit', () => {
     expect(gpuFit({ ...values, nodeName: 'c' }, nodes)?.free).toBe(8)
   })
 
+  it('says what a pod without room needs, and the most one node has free', () => {
+    const nodes = [node('a', 3), node('b', 5)]
+    const single = (replicas: string, gpuCount: string) =>
+      gpuFit(
+        {
+          ...base,
+          mode: 'single',
+          modeValues: modeValues({ replicas }),
+          gpuCount,
+        },
+        nodes
+      )
+    expect(single('1', '8')).toMatchObject({ mostFree: 5, unplacedNeed: 8 })
+    // One pod per node, and the third has no room.
+    expect(single('3', '3')).toMatchObject({
+      mostFree: 5,
+      placeable: 2,
+      unplacedNeed: 3,
+    })
+    expect(single('1', '4')?.unplacedNeed).toBeUndefined()
+  })
+
+  it('names the larger PD role when neither has room', () => {
+    const fit = gpuFit(
+      { ...base, mode: 'pd', modeValues: modeValues(), gpuCount: '1' },
+      [node('a', 1)]
+    )
+    expect(fit).toMatchObject({ placeable: 0, unplacedNeed: 4 })
+  })
+
   it('says how many GPUs it expects to take on each node', () => {
     const fit = gpuFit(
       {

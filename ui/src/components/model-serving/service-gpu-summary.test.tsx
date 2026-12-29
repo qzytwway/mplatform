@@ -9,7 +9,10 @@ import { defaultFormValues } from './service-form'
 import { ServiceGPUSummary } from './service-gpu-summary'
 
 vi.mock('react-i18next', () => ({
-  useTranslation: () => ({ t: (key: string) => key }),
+  useTranslation: () => ({
+    t: (key: string, options?: object) =>
+      options ? `${key} ${JSON.stringify(options)}` : key,
+  }),
 }))
 
 const node = (name: string, free: number): GPUNode => ({
@@ -21,6 +24,12 @@ const node = (name: string, free: number): GPUNode => ({
   allocated: 8 - free,
   ready: true,
 })
+
+const note = (key: string, options?: object) =>
+  screen.getByText(
+    `modelServing.services.gpuSummary.${key}` +
+      (options ? ` ${JSON.stringify(options)}` : '')
+  )
 
 const values = { ...defaultFormValues(VLLM_ENGINE), gpuCount: '2' }
 
@@ -38,30 +47,63 @@ describe('ServiceGPUSummary', () => {
     }
     render(<ServiceGPUSummary values={three} nodes={[node('a', 4)]} />)
     expect(
-      screen.getByText('modelServing.services.gpuSummary.partial')
+      note('partial', {
+        unit: 'GPU',
+        mostFree: 4,
+        need: 2,
+        placeable: 2,
+        pods: 3,
+      })
     ).toBeInTheDocument()
   })
 
   it('says when the nodes could not be read', () => {
     render(<ServiceGPUSummary values={values} nodes={undefined} failed />)
-    expect(
-      screen.getByText('modelServing.services.gpuSummary.unknown')
-    ).toBeInTheDocument()
+    expect(note('unknown')).toBeInTheDocument()
   })
 
-  it('says no node has room for a single pod', () => {
+  it('says how far a pod is from fitting any node', () => {
     render(
       <ServiceGPUSummary values={values} nodes={[node('a', 1), node('b', 1)]} />
     )
     expect(
-      screen.getByText('modelServing.services.gpuSummary.noneFit')
+      note('noneFit', {
+        unit: 'GPU',
+        mostFree: 1,
+        need: 2,
+        placeable: 0,
+        pods: 1,
+      })
     ).toBeInTheDocument()
+  })
+
+  it('says when no GPU is free', () => {
+    render(<ServiceGPUSummary values={values} nodes={[node('a', 0)]} />)
+    expect(note('noneFree', { unit: 'GPU' })).toBeInTheDocument()
   })
 
   it('says it fits when they do', () => {
     render(<ServiceGPUSummary values={values} nodes={[node('a', 4)]} />)
-    expect(
-      screen.getByText('modelServing.services.gpuSummary.fits')
-    ).toBeInTheDocument()
+    expect(note('fits', { unit: 'GPU' })).toBeInTheDocument()
+  })
+
+  it('speaks of vGPUs when the service takes them', () => {
+    render(
+      <ServiceGPUSummary
+        values={{ ...values, gpuType: 'vgpu' }}
+        nodes={[{ ...node('a', 4), mode: 'vgpu' }]}
+      />
+    )
+    expect(note('fits', { unit: 'vGPU' })).toBeInTheDocument()
+  })
+
+  it('warns about a service without GPUs, whatever the nodes', () => {
+    const none = { ...values, gpuCount: '0' }
+    const { rerender } = render(
+      <ServiceGPUSummary values={none} nodes={[node('a', 4)]} />
+    )
+    expect(note('noGPU')).toBeInTheDocument()
+    rerender(<ServiceGPUSummary values={none} nodes={undefined} failed />)
+    expect(note('noGPU')).toBeInTheDocument()
   })
 })

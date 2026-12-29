@@ -2463,7 +2463,6 @@
       "notEditable": "This service was created before services could be edited; delete and recreate it to change it.",
       "example": "e.g. {{value}}",
       "nameFormat": "Lowercase letters, digits and hyphens, starting with a letter and not ending with a hyphen.",
-      "nameRequired": "Enter a name.",
       "openModelRegistry": "Open the model registry",
       "cpuHint": "CPU cores reserved for each pod, such as 8. Leave empty to reserve none.",
       "memoryHint": "Memory reserved for each pod, such as 32Gi. Leave empty to reserve none.",
@@ -2481,27 +2480,56 @@
         "pods_one": "{{count}} pod",
         "pods_other": "{{count}} pods",
         "free": "Free on matching nodes",
-        "fits": "Fits (estimate)",
-        "noneFree": "No free GPUs: pods would stay Pending",
-        "partial": "Only {{placeable}} of {{pods}} pods fit: the rest stay Pending",
+        "fits": "Enough free {{unit}}s (GPU memory not checked)",
+        "noneFree": "No free {{unit}}s: pods would keep waiting and never start.",
+        "partial": "Only {{placeable}} of {{pods}} pods fit; the rest would keep waiting and never start. At most {{mostFree}} {{unit}}s are free on one machine, and each pod without room needs {{need}}. Lower the replicas or the {{unit}}s per pod.",
         "unknown": "Could not read the GPU nodes",
-        "noneFit": "No node has room for a pod: it would stay Pending",
+        "noneFit": "No machine has room: at most {{mostFree}} {{unit}}s are free on one, and each pod needs {{need}}. Pods would keep waiting and never start. Lower the {{unit}}s per pod.",
         "taken": "In use",
         "planned": "This service",
         "available": "Free",
         "estimate": "An estimate: the cluster decides the actual nodes.",
         "nodeUse": "{{node}}: {{allocated}} in use, {{planned}} for this service, {{free}} free",
         "moreNodes_one": "{{count}} more matching node",
-        "moreNodes_other": "{{count}} more matching nodes"
+        "moreNodes_other": "{{count}} more matching nodes",
+        "noGPU": "No GPU requested: most models cannot start."
       },
       "routingMethod": "Routing method",
-      "nameTooLong": "At most {{max}} characters.",
       "panels": {
         "model": "Which model to run",
         "mode": "How to deploy it",
         "resources": "What it needs",
         "more": "More settings",
         "moreContents": "Namespace, image, routing, engine arguments, environment, scheduling"
+      },
+      "fieldErrors": {
+        "missing": "This field is required.",
+        "notNumber": "Enter a number.",
+        "integer": "Enter a whole number.",
+        "step": "Must be a multiple of {{step}}.",
+        "tooSmall": "Must be at least {{min}}.",
+        "tooLarge": "Must be at most {{max}}.",
+        "tooLong": "At most {{max}} characters.",
+        "cpu": "Enter a number of cores above 0, such as 8 or 500m (half a core).",
+        "memory": "Enter an amount above 0, such as 32Gi or 512Mi, without spaces inside.",
+        "parser": "Only letters, digits, underscores, dots and hyphens."
+      },
+      "submitFailed": {
+        "preview": "Could not make the preview:",
+        "create": "Could not create the service:",
+        "save": "Could not save the changes:"
+      },
+      "changed": {
+        "mode": "The mode went back to Single node, as this model cannot use the previous one.",
+        "routing": "The routing method went back to Service load balancing.",
+        "parsers": "The parsers entered before were cleared.",
+        "pdNodes": "Nodes per replica for PD went back to 1.",
+        "node": "The chosen node was cleared: back to Any node.",
+        "gpuCount": "vGPUs per pod was set to 1."
+      },
+      "engineHints": {
+        "vllm": "Supports many models and kinds of hardware, with an active community. A good first choice.",
+        "sglang": "Reuses prompt beginnings that repeat. Suits multi-turn chat and long fixed prompts."
       }
     },
     "models": {
