@@ -14,7 +14,33 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  test:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+
+      # Same Go and Node versions as the Dockerfile.
+      - uses: actions/setup-go@v7
+        with:
+          go-version: "1.26"
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - run: npm install -g pnpm
+
+      - run: pnpm --dir ui install --frozen-lockfile
+
+      # The Go code embeds static/, so it has to exist before the Go tests compile.
+      - run: make frontend
+
+      - run: make test
+
   build:
+    needs: test
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
