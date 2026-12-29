@@ -22,13 +22,15 @@ import {
   serviceKey,
   serviceStatus,
   useServiceHealth,
+  useServiceThroughput,
   type ServiceHealth,
   type ServiceStatus,
+  type ServiceThroughput,
 } from '@/components/model-serving/service-health'
-import { SoftPanel } from '@/components/model-serving/soft-panel'
+import { SoftHeader, SoftPanel } from '@/components/model-serving/soft-panel'
 import { WorkbenchAttention } from '@/components/model-serving/workbench-attention'
 import { WorkbenchGPUNodes } from '@/components/model-serving/workbench-gpu-nodes'
-import { WorkbenchServicesTable } from '@/components/model-serving/workbench-services-table'
+import { WorkbenchServiceCards } from '@/components/model-serving/workbench-service-cards'
 import { WorkbenchUsagePanel } from '@/components/model-serving/workbench-usage-panel'
 import { ObservabilityUnavailable } from '@/components/observability/observability-unavailable'
 import { TimeWindowControls } from '@/components/observability/time-window-controls'
@@ -40,6 +42,7 @@ const SECONDS_PER_MINUTE = 60
 const CURRENT_RATE_WINDOW_SECONDS = 5 * SECONDS_PER_MINUTE
 const TOP_MODELS = 5
 const NEAR_LIMIT_RATIO = 0.9
+const NO_THROUGHPUT: ServiceThroughput = new Map()
 
 // The 95th percentile time to first token across the platform's services.
 // Prefill pods of PD services never return the first token to the client.
@@ -75,6 +78,11 @@ export function WorkbenchPage() {
   const health = useMemo(
     () => healthQuery.data ?? new Map<string, ServiceHealth>(),
     [healthQuery.data]
+  )
+  const throughput = useServiceThroughput(
+    timeWindow.start,
+    timeWindow.end,
+    timeWindow.step
   )
 
   const compact = useMemo(
@@ -159,21 +167,37 @@ export function WorkbenchPage() {
   ) : undefined
 
   const renderServices = () => {
-    if (services.isLoading) return <Skeleton className="h-48 w-full" />
-    if (services.error)
+    if (serviceItems.length > 0)
       return (
-        <p className="text-sm text-destructive">
-          {translateError(services.error, t)}
-        </p>
-      )
-    if (serviceItems.length === 0)
-      return (
-        <EmptyState
-          title={t('modelServing.services.empty')}
-          hint={t('modelServing.services.emptyHint')}
+        <WorkbenchServiceCards
+          services={serviceItems}
+          health={health}
+          throughput={
+            throughput.isLoading
+              ? undefined
+              : (throughput.data ?? NO_THROUGHPUT)
+          }
+          start={timeWindow.start}
+          end={timeWindow.end}
+          step={timeWindow.step}
         />
       )
-    return <WorkbenchServicesTable services={serviceItems} health={health} />
+    return (
+      <div className="rounded-2xl bg-card p-6">
+        {services.isLoading ? (
+          <Skeleton className="h-48 w-full" />
+        ) : services.error ? (
+          <p className="text-sm text-destructive">
+            {translateError(services.error, t)}
+          </p>
+        ) : (
+          <EmptyState
+            title={t('modelServing.services.empty')}
+            hint={t('modelServing.services.emptyHint')}
+          />
+        )}
+      </div>
+    )
   }
 
   const renderCallers = () => {
@@ -319,7 +343,7 @@ export function WorkbenchPage() {
             to: MODEL_SERVING_PATHS.services,
           },
           {
-            failed: !!healthQuery.error,
+            failed: !!(healthQuery.error || throughput.error),
             name: t('modelServing.workbench.attention.metrics'),
             to: '/observability/metrics',
           },
@@ -354,25 +378,26 @@ export function WorkbenchPage() {
         />
       </div>
 
-      <SoftPanel
-        title={t('nav.inferenceServices')}
-        hint={
-          serviceItems.length > 0
-            ? t('modelServing.workbench.servicesSummary', {
-                total: serviceItems.length,
-                ready: readyServices,
-                notReady: statusCounts.notReady,
-                attention: statusCounts.attention,
-              })
-            : undefined
-        }
-        link={{
-          to: MODEL_SERVING_PATHS.services,
-          label: t('modelServing.workbench.viewServices'),
-        }}
-      >
+      <section className="flex min-w-0 flex-col gap-4">
+        <SoftHeader
+          title={t('nav.inferenceServices')}
+          hint={
+            serviceItems.length > 0
+              ? t('modelServing.workbench.servicesSummary', {
+                  total: serviceItems.length,
+                  ready: readyServices,
+                  notReady: statusCounts.notReady,
+                  attention: statusCounts.attention,
+                })
+              : undefined
+          }
+          link={{
+            to: MODEL_SERVING_PATHS.services,
+            label: t('modelServing.workbench.viewServices'),
+          }}
+        />
         {renderServices()}
-      </SoftPanel>
+      </section>
 
       <div className="grid grid-cols-1 gap-6 @3xl/main:grid-cols-2">
         <SoftPanel

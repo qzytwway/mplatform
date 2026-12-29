@@ -257,12 +257,13 @@ GPU nodes as list rows: the node name, a muted type hint (or "Not ready" in Crit
 - **Header:** current cluster shown before the breadcrumb, separated by vertical hairlines.
 
 ### Soft Panels (model serving)
-For pages moved off hairlines, today the create and edit pages of an inference service and the Workbench, whose services table keeps its row rules until charts replace it.
+For pages moved off hairlines, today the create and edit pages of an inference service and the Workbench.
 - **Ground:** the page root carries `data-soft-ground`, which turns the main panel and its header to Steel Ground.
 - **Panel:** `SoftPanel`: Surface White, 16px corners, 24px padding, a 16px semibold title with an optional muted hint and a link at the right, no border or shadow. A group inside a panel is a muted fill with 12px corners (`data-soft-inset`).
 - **Fields:** filled with the muted steel and a faint edge, set once in `ui/src/styles/base.css`; focus keeps the steel ring.
 - **Choices:** `ChoiceGroup` shows a few options at once, as cards (with a picture or a line of help) or as segments. The chosen card takes the primary fill and a check, the chosen segment a raised fill and heavier type, so neither relies on colour alone. A blocked card says why.
 - **Trend panel:** the total as the largest mono figure, supporting figures beside it, then filled lines over time. Series take steel and blue chart colours, named with their totals in a legend.
+- **Service status cards:** one borderless panel (16px corners, 20px padding) per inference service, straight on the ground under a shared title, the ones with problems first and never ordered by a live figure. Status and engine lead, then the name, the throughput as the largest mono figure, its trend, the KV cache as a bar and the rest as label and value rows. The trend (`ThroughputSparkline`) has no axis: it starts at zero, scales to the service's own peak and stays empty where there is no data. Steel throughout; only a figure past its threshold, and its bar, turn Warning Amber. The whole card opens the service. Past ten the rest wait behind "Show all".
 - **Launch panel:** one deep steel panel beside the form, dark in both themes, holds the figure that decides the outcome (GPUs, up to 60px mono) and the actions. GPUs are squares in steel: in use, this service, free. That is an allocation, not a status, so it takes no status hue. On a narrow page it becomes a bar under the form.
 
 ### Cards / Containers (legacy)

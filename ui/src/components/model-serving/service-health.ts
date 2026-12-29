@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 
 import type { InferenceService } from '@/lib/api/model-serving'
-import { queryPrometheus } from '@/lib/api/prometheus'
+import { queryPrometheus, queryPrometheusRange } from '@/lib/api/prometheus'
 import { ENGINE_METRICS } from '@/lib/engine-metrics'
 import { useCluster } from '@/hooks/use-cluster'
 
@@ -18,7 +18,7 @@ export interface ServiceHealth {
   kvCacheRatio?: number
 }
 
-const RATE_WINDOW = '5m'
+const RATE_WINDOW_SECONDS = 300
 const BY_SERVICE = 'by (namespace, inference_service)'
 
 // Only the pods of the platform's services carry inference_service.
@@ -26,21 +26,25 @@ function series(names: string, role = '') {
   return `{__name__=~"${names}", inference_service!=""${role}}`
 }
 
-// Prefill pods of PD services neither generate tokens nor return the first
-// one, and their decode pods count the prompt a second time. Fields queried
+// The input and the output tokens per second. Prefill pods of PD services do
+// not generate tokens, and their decode pods count the prompt a second time.
+// They are queried apart and added up, as some services report only one.
+function tokenQueries(windowSeconds: number) {
+  return [
+    series(ENGINE_METRICS.promptTokens, ', inference_role!="decode"'),
+    series(ENGINE_METRICS.generationTokens, ', inference_role!="prefill"'),
+  ].map((tokens) => `sum ${BY_SERVICE} (rate(${tokens}[${windowSeconds}s]))`)
+}
+
+// Prefill pods of PD services do not return the first token. Fields queried
 // more than once are added up.
 const QUERIES: [keyof ServiceHealth, string][] = [
-  [
-    'tokensPerSecond',
-    `sum ${BY_SERVICE} (rate(${series(ENGINE_METRICS.promptTokens, ', inference_role!="decode"')}[${RATE_WINDOW}]))`,
-  ],
-  [
-    'tokensPerSecond',
-    `sum ${BY_SERVICE} (rate(${series(ENGINE_METRICS.generationTokens, ', inference_role!="prefill"')}[${RATE_WINDOW}]))`,
-  ],
+  ...tokenQueries(RATE_WINDOW_SECONDS).map(
+    (query): [keyof ServiceHealth, string] => ['tokensPerSecond', query]
+  ),
   [
     'firstTokenSeconds',
-    `histogram_quantile(0.95, sum by (le, namespace, inference_service) (rate(${series(ENGINE_METRICS.firstTokenBuckets, ', inference_role!="prefill"')}[${RATE_WINDOW}])))`,
+    `histogram_quantile(0.95, sum by (le, namespace, inference_service) (rate(${series(ENGINE_METRICS.firstTokenBuckets, ', inference_role!="prefill"')}[${RATE_WINDOW_SECONDS}s])))`,
   ],
   ['running', `sum ${BY_SERVICE} (${series(ENGINE_METRICS.runningRequests)})`],
   ['queued', `sum ${BY_SERVICE} (${series(ENGINE_METRICS.queuedRequests)})`],
@@ -87,6 +91,56 @@ export function useServiceHealth(time: number) {
     retry: false,
     placeholderData: (previous, previousQuery) =>
       previousQuery?.queryKey[1] === currentCluster ? previous : undefined,
+  })
+}
+
+// Tokens per second over time as [seconds, value], keyed by serviceKey.
+export type ServiceThroughput = Map<string, [number, number][]>
+
+// How the throughput of every service moved over a period.
+export function useServiceThroughput(start: number, end: number, step: number) {
+  const { currentCluster } = useCluster()
+  return useQuery({
+    queryKey: ['service-throughput', currentCluster, step, start, end],
+    queryFn: async ({ signal }): Promise<ServiceThroughput> => {
+      // A window shorter than the step would miss what happens in between.
+      const results = await Promise.all(
+        tokenQueries(Math.max(step, RATE_WINDOW_SECONDS)).map((query) =>
+          queryPrometheusRange(query, {
+            cluster: currentCluster!,
+            start,
+            end,
+            step,
+            signal,
+          })
+        )
+      )
+      const totals = new Map<string, Map<number, number>>()
+      for (const result of results) {
+        if (result.resultType !== 'matrix') continue
+        for (const { metric, values = [] } of result.result) {
+          const key = serviceKey(metric.namespace, metric.inference_service)
+          const byTime = totals.get(key) ?? new Map<number, number>()
+          for (const [time, value] of values)
+            byTime.set(time, (byTime.get(time) ?? 0) + Number(value))
+          totals.set(key, byTime)
+        }
+      }
+      return new Map(
+        [...totals].map(([key, byTime]) => [
+          key,
+          [...byTime].sort(([a], [b]) => a - b),
+        ])
+      )
+    },
+    enabled: !!currentCluster,
+    retry: false,
+    // Another step means another period, which the old points do not fit.
+    placeholderData: (previous, previousQuery) =>
+      previousQuery?.queryKey[1] === currentCluster &&
+      previousQuery?.queryKey[2] === step
+        ? previous
+        : undefined,
   })
 }
 
