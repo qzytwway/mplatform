@@ -67,7 +67,12 @@ export function ServiceLaunchPanel({
               )}
             </p>
             <p className="mt-1 text-sm" aria-live="polite">
-              <GPUFitNote plan={plan} fit={fit} failed={failed} />
+              <GPUFitNote
+                plan={plan}
+                fit={fit}
+                failed={failed}
+                vgpu={values.gpuType === 'vgpu'}
+              />
             </p>
           </div>
         )}

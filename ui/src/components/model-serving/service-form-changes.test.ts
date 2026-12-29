@@ -3,8 +3,13 @@ import { describe, expect, it } from 'vitest'
 
 import type { ModelServingStatus } from '@/lib/api/model-serving'
 
-import { defaultFormValues, type ServiceFormValues } from './service-form'
 import {
+  ANY_NODE,
+  defaultFormValues,
+  type ServiceFormValues,
+} from './service-form'
+import {
+  automaticChanges,
   changeEngine,
   changeGPUType,
   changeMode,
@@ -217,6 +222,83 @@ describe('changeGPUType', () => {
     expect(changeGPUType(vllm({ gpuCount: '' }), 'vgpu').gpuCount).toBe('1')
     expect(changeGPUType(vllm({ gpuCount: '0' }), 'whole').gpuCount).toBe('0')
     expect(changeGPUType(vllm({ gpuCount: '4' }), 'vgpu').gpuCount).toBe('4')
+  })
+})
+
+describe('automaticChanges', () => {
+  it('is empty when a choice drops nothing the user set', () => {
+    const values = vllm({ image: 'my/vllm:dev' })
+
+    expect(
+      automaticChanges(
+        values,
+        changeEngine(values, VLLM_ENGINE, SGLANG_ENGINE),
+        'engine'
+      )
+    ).toEqual([])
+    expect(
+      automaticChanges(values, changeGPUType(values, 'vgpu'), 'gpuType')
+    ).toEqual([])
+    // The mode is the choice itself.
+    expect(
+      automaticChanges(values, changeMode(values, VLLM_ENGINE, 'pd'), 'mode')
+    ).toEqual([])
+  })
+
+  it('names the mode, routing and parsers a Model cannot use', () => {
+    const values = vllm({
+      mode: 'multi',
+      routing: 'llm-d',
+      reasoningParser: 'qwen3',
+    })
+    const next = changeModel(
+      values,
+      VLLM_ENGINE,
+      '7',
+      'embedding',
+      STATUS,
+      SERVICE_OPTIONS
+    )
+
+    expect(automaticChanges(values, next, 'model')).toEqual([
+      'mode',
+      'routing',
+      'parsers',
+    ])
+  })
+
+  it('names the parsers and PD nodes another Engine drops', () => {
+    const base = sglang({ toolCallParser: 'qwen25' })
+    const values = {
+      ...base,
+      modeValues: {
+        ...base.modeValues,
+        decode: { ...base.modeValues.decode, groupSize: '3' },
+      },
+    }
+
+    expect(
+      automaticChanges(
+        values,
+        changeEngine(values, SGLANG_ENGINE, VLLM_ENGINE),
+        'engine'
+      )
+    ).toEqual(['parsers', 'pdNodes'])
+  })
+
+  it('names the node and GPU count another GPU type drops', () => {
+    const values = vllm({ nodeName: 'gpu-1', gpuCount: '0' })
+
+    expect(
+      automaticChanges(values, changeGPUType(values, 'vgpu'), 'gpuType')
+    ).toEqual(['node', 'gpuCount'])
+    expect(
+      automaticChanges(
+        vllm({ nodeName: ANY_NODE }),
+        changeGPUType(vllm(), 'vgpu'),
+        'gpuType'
+      )
+    ).toEqual([])
   })
 })
 

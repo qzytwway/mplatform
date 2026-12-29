@@ -101,6 +101,35 @@ export function changeGPUType(
   }
 }
 
+export type FormChoice = 'model' | 'engine' | 'mode' | 'gpuType'
+
+export type AutomaticChange =
+  'mode' | 'routing' | 'parsers' | 'pdNodes' | 'node' | 'gpuCount'
+
+// Names what the user had set that a choice changed as well. The image is left
+// out, as it only follows while it is the default.
+export function automaticChanges(
+  before: ServiceFormValues,
+  after: ServiceFormValues,
+  choice: FormChoice
+): AutomaticChange[] {
+  const cleared = (field: 'toolCallParser' | 'reasoningParser') =>
+    !!before[field] && !after[field]
+  const pdNodes = ({ modeValues }: ServiceFormValues) =>
+    `${modeValues.prefill.groupSize}/${modeValues.decode.groupSize}`
+  const changes: Record<AutomaticChange, boolean> = {
+    mode: choice !== 'mode' && before.mode !== after.mode,
+    routing: before.routing !== after.routing,
+    parsers: cleared('toolCallParser') || cleared('reasoningParser'),
+    pdNodes: pdNodes(before) !== pdNodes(after),
+    node: before.nodeName !== after.nodeName,
+    gpuCount: before.gpuCount !== after.gpuCount,
+  }
+  return (Object.keys(changes) as AutomaticChange[]).filter(
+    (key) => changes[key]
+  )
+}
+
 // The backend rejects it; the PD fields say why.
 export function pdRolesNeedOneImage(
   values: ServiceFormValues,

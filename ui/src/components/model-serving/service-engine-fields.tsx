@@ -9,6 +9,7 @@ import type {
 import { Input } from '@/components/ui/input'
 import { HintLabel } from '@/components/form-layout'
 
+import { CheckedInput } from './field-error'
 import type { ServiceFormValues, ServiceModeValues } from './service-form'
 import { parallelism } from './service-modes'
 
@@ -82,13 +83,14 @@ export function ServiceEngineFields({
         >
           {t(`modelServing.services.engine.${field}`)}
         </HintLabel>
-        <Input
+        <CheckedInput
           id={id}
           list={`${id}-suggestions`}
           value={values[field]}
           onChange={(event) => onValuesChange({ [field]: event.target.value })}
           placeholder={t('modelServing.services.engine.parserOff')}
           pattern="[A-Za-z0-9_.\-]*"
+          formatRule={t('modelServing.services.fieldErrors.parser')}
           className="font-mono"
         />
         <datalist id={`${id}-suggestions`}>
@@ -115,7 +117,7 @@ export function ServiceEngineFields({
         >
           {t('modelServing.services.engine.contextLength')}
         </HintLabel>
-        <Input
+        <CheckedInput
           id="inference-context-length"
           type="number"
           min={1}
@@ -133,7 +135,7 @@ export function ServiceEngineFields({
         >
           {t('modelServing.services.engine.maxRunningRequests')}
         </HintLabel>
-        <Input
+        <CheckedInput
           id="inference-max-running-requests"
           type="number"
           min={1}
@@ -151,7 +153,7 @@ export function ServiceEngineFields({
         >
           {t('modelServing.services.engine.gpuMemoryFraction')}
         </HintLabel>
-        <Input
+        <CheckedInput
           id="inference-gpu-memory-fraction"
           type="number"
           min={minGPUMemoryFraction}

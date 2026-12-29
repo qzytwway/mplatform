@@ -11,7 +11,6 @@ import {
   useGPUNodes,
   useModelServingStatus,
   useServedModels,
-  type Engine,
   type InferenceRuntime,
   type InferenceServicePreview,
   type ModelType,
@@ -23,7 +22,6 @@ import { translateError } from '@/lib/utils'
 import { useCluster } from '@/hooks/use-cluster'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
 import {
   Select,
   SelectContent,
@@ -35,18 +33,23 @@ import { HintLabel } from '@/components/form-layout'
 
 import { ChoiceGroup } from './choice-group'
 import { DeploymentModePicture } from './deployment-mode-picture'
+import { CheckedInput } from './field-error'
 import {
   ANY_NODE,
+  QUANTITY_PATTERN,
   requestFromFormValues,
   type ServiceFormValues,
   type VGPUMemoryUnit,
 } from './service-form'
 import {
+  automaticChanges,
   changeEngine,
   changeGPUType,
   changeMode,
   changeModel,
   incompleteReason,
+  type AutomaticChange,
+  type FormChoice,
 } from './service-form-changes'
 import { ServiceGPUSummary } from './service-gpu-summary'
 import { ServiceLaunchPanel } from './service-launch-panel'
@@ -55,6 +58,7 @@ import { DEPLOYMENT_MODES, modeBlocker } from './service-modes'
 import { ServiceMoreSettings } from './service-more-settings'
 import { ServicePreviewDialog } from './service-preview-dialog'
 import { SoftPanel } from './soft-panel'
+import { SubmitError, type SubmitFailure } from './submit-error'
 
 interface ServiceConfigFormProps {
   initial: ServiceFormValues
@@ -83,21 +87,25 @@ export function ServiceConfigForm({
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [isPreviewing, setIsPreviewing] = useState(false)
   const [preview, setPreview] = useState<InferenceServicePreview | null>(null)
-  // Why the browser rejected the name, so the rule shows under it. A name
-  // typed in another mode can be too long for PD's shorter limit.
-  const [nameError, setNameError] = useState<
-    'missing' | 'tooLong' | 'format' | undefined
-  >()
+  const [failure, setFailure] = useState<SubmitFailure>()
+  // What else the last choice changed, shown under it.
+  const [changed, setChanged] = useState<{
+    choice: FormChoice
+    changes: AutomaticChange[]
+  }>()
   const set = (patch: Partial<ServiceFormValues>) =>
     setValues((current) => ({ ...current, ...patch }))
   const { mode, runtime, image, gpuType, modeValues } = values
   const engineOf = (name: InferenceRuntime) =>
     engines.find((item) => item.name === name) ?? engines[0]
-  // Applies a change to the latest values, with the Engine they run.
-  const change = (
-    apply: (current: ServiceFormValues, engine: Engine) => ServiceFormValues
-  ) => setValues((current) => apply(current, engineOf(current.runtime)))
   const engine = engineOf(runtime)
+  const choose = (choice: FormChoice, next: ServiceFormValues) => {
+    setValues(next)
+    setChanged({ choice, changes: automaticChanges(values, next, choice) })
+  }
+  const changesOf = (choice: FormChoice) => (
+    <ChangeNotice changes={changed?.choice === choice ? changed.changes : []} />
+  )
 
   const modelOf = (id: string) =>
     models?.items.find((model) => String(model.id) === id)
@@ -127,6 +135,7 @@ export function ServiceConfigForm({
   const save = async () => {
     if (!currentCluster) return
     setIsSubmitting(true)
+    setFailure(undefined)
     try {
       const request = requestFromFormValues(values)
       if (editing) {
@@ -144,7 +153,10 @@ export function ServiceConfigForm({
       await refreshAfter('inferenceService')
       navigate(detailPath)
     } catch (err) {
-      toast.error(translateError(err, t))
+      setFailure({
+        action: editing ? 'save' : 'create',
+        message: translateError(err, t),
+      })
     } finally {
       setIsSubmitting(false)
     }
@@ -160,6 +172,7 @@ export function ServiceConfigForm({
       return
     }
     setIsPreviewing(true)
+    setFailure(undefined)
     try {
       setPreview(
         await previewInferenceService(
@@ -168,18 +181,16 @@ export function ServiceConfigForm({
         )
       )
     } catch (err) {
-      toast.error(translateError(err, t))
+      setFailure({ action: 'preview', message: translateError(err, t) })
     } finally {
       setIsPreviewing(false)
     }
   }
 
   return (
-    // Fields the browser scrolls to on an error clear the sticky header and,
-    // on a narrow page, the action bar.
     <form
       onSubmit={handleSubmit}
-      className="@container/service-layout flex flex-col gap-4 [&_:is(input,textarea,button)]:scroll-mt-24 [&_:is(input,textarea,button)]:scroll-mb-32"
+      className="@container/service-layout flex flex-col gap-4"
     >
       {editing && (
         <Alert className="rounded-2xl border-transparent">
@@ -189,36 +200,42 @@ export function ServiceConfigForm({
           </AlertDescription>
         </Alert>
       )}
-      <div className="grid gap-4 @4xl/service-layout:grid-cols-[minmax(0,1fr)_20rem]">
+      {/* Fields the page scrolls to clear the sticky header with their error
+          and, on a narrow page, the action bar at its tallest. */}
+      <div className="grid gap-4 @4xl/service-layout:grid-cols-[minmax(0,1fr)_20rem] [&_:is(input,textarea,button)]:scroll-mt-24 [&_:is(input,textarea,button)]:scroll-mb-72 @4xl/service-layout:[&_:is(input,textarea,button)]:scroll-mb-32">
         <div className="@container/service-form flex min-w-0 flex-col gap-4">
           <SoftPanel title={t('modelServing.services.panels.model')}>
             {/* A long list scrolls; the padding keeps focus rings whole. */}
-            <div className="-m-1 max-h-64 overflow-y-auto p-1">
-              <ChoiceGroup
-                label={t('modelServing.services.model')}
-                value={values.modelId}
-                options={
-                  models?.items.map((model) => ({
-                    value: String(model.id),
-                    label: model.name,
-                    description: t(`modelServing.modelTypes.${model.type}`),
-                  })) ?? []
-                }
-                onChange={(id) =>
-                  change((current, engine) =>
-                    changeModel(
-                      current,
-                      engine,
-                      id,
-                      modelTypeOf(id),
-                      status,
-                      options
+            <div>
+              <div className="-m-1 max-h-64 overflow-y-auto p-1">
+                <ChoiceGroup
+                  label={t('modelServing.services.model')}
+                  value={values.modelId}
+                  options={
+                    models?.items.map((model) => ({
+                      value: String(model.id),
+                      label: model.name,
+                      description: t(`modelServing.modelTypes.${model.type}`),
+                    })) ?? []
+                  }
+                  onChange={(id) =>
+                    choose(
+                      'model',
+                      changeModel(
+                        values,
+                        engine,
+                        id,
+                        modelTypeOf(id),
+                        status,
+                        options
+                      )
                     )
-                  )
-                }
-                locked={editing}
-                className="grid-cols-[repeat(auto-fill,minmax(11rem,1fr))]"
-              />
+                  }
+                  locked={editing}
+                  className="grid-cols-[repeat(auto-fill,minmax(11rem,1fr))]"
+                />
+              </div>
+              {changesOf('model')}
             </div>
             {modelsError && (
               <p className="text-sm text-destructive">
@@ -260,28 +277,11 @@ export function ServiceConfigForm({
                 >
                   {t('common.fields.name')}
                 </HintLabel>
-                <Input
+                <CheckedInput
                   id="inference-name"
                   value={values.name}
-                  onChange={(event) => {
-                    set({ name: event.target.value })
-                    setNameError(undefined)
-                  }}
-                  onInvalid={(event) => {
-                    const { validity } = event.currentTarget
-                    setNameError(
-                      validity.valueMissing
-                        ? 'missing'
-                        : validity.tooLong
-                          ? 'tooLong'
-                          : 'format'
-                    )
-                  }}
-                  aria-invalid={!!nameError || undefined}
-                  aria-describedby={
-                    nameError ? 'inference-name-error' : undefined
-                  }
-                  title={t('modelServing.services.nameFormat')}
+                  onChange={(event) => set({ name: event.target.value })}
+                  formatRule={t('modelServing.services.nameFormat')}
                   placeholder={t('modelServing.services.example', {
                     value: 'qwen-chat',
                   })}
@@ -290,20 +290,6 @@ export function ServiceConfigForm({
                   disabled={editing}
                   required
                 />
-                {nameError && (
-                  <p
-                    id="inference-name-error"
-                    className="text-xs text-destructive"
-                  >
-                    {nameError === 'missing'
-                      ? t('modelServing.services.nameRequired')
-                      : nameError === 'tooLong'
-                        ? t('modelServing.services.nameTooLong', {
-                            max: maxNameLength,
-                          })
-                        : t('modelServing.services.nameFormat')}
-                  </p>
-                )}
               </div>
               <div className="space-y-2">
                 <HintLabel>{t('modelServing.services.runtime')}</HintLabel>
@@ -316,12 +302,19 @@ export function ServiceConfigForm({
                     label: item.label,
                   }))}
                   onChange={(name) =>
-                    change((current, engine) =>
-                      changeEngine(current, engine, engineOf(name))
+                    choose(
+                      'engine',
+                      changeEngine(values, engine, engineOf(name))
                     )
                   }
                   locked={editing}
                 />
+                <div className="text-xs">
+                  <p className="text-muted-foreground">
+                    {t(`modelServing.services.engineHints.${runtime}`)}
+                  </p>
+                  {changesOf('engine')}
+                </div>
               </div>
             </div>
           </SoftPanel>
@@ -340,7 +333,7 @@ export function ServiceConfigForm({
                 }
               })}
               onChange={(next) =>
-                change((current, engine) => changeMode(current, engine, next))
+                choose('mode', changeMode(values, engine, next))
               }
               locked={editing}
               className="grid-cols-3"
@@ -358,34 +351,37 @@ export function ServiceConfigForm({
                 >
                   {t('modelServing.services.gpuType')}
                 </HintLabel>
-                <ChoiceGroup
-                  look="segments"
-                  label={t('modelServing.services.gpuType')}
-                  value={gpuType}
-                  options={[
-                    {
-                      value: 'whole',
-                      label: t('modelServing.services.gpuTypes.whole'),
-                    },
-                    {
-                      value: 'vgpu',
-                      label: t('modelServing.services.gpuTypes.vgpu'),
-                      disabledReason: hamiInstalled
-                        ? undefined
-                        : t('modelServing.services.vgpuUnavailable'),
-                    },
-                  ]}
-                  onChange={(next) =>
-                    change((current) => changeGPUType(current, next))
-                  }
-                />
+                <div>
+                  <ChoiceGroup
+                    look="segments"
+                    label={t('modelServing.services.gpuType')}
+                    value={gpuType}
+                    options={[
+                      {
+                        value: 'whole',
+                        label: t('modelServing.services.gpuTypes.whole'),
+                      },
+                      {
+                        value: 'vgpu',
+                        label: t('modelServing.services.gpuTypes.vgpu'),
+                        disabledReason: hamiInstalled
+                          ? undefined
+                          : t('modelServing.services.vgpuUnavailable'),
+                      },
+                    ]}
+                    onChange={(next) =>
+                      choose('gpuType', changeGPUType(values, next))
+                    }
+                  />
+                  {changesOf('gpuType')}
+                </div>
               </div>
               {mode !== 'pd' && (
                 <div className="space-y-2">
                   <HintLabel htmlFor="inference-gpu-count">
                     {gpuCountLabel}
                   </HintLabel>
-                  <Input
+                  <CheckedInput
                     id="inference-gpu-count"
                     type="number"
                     min={Math.max(
@@ -417,43 +413,42 @@ export function ServiceConfigForm({
                     >
                       {t('modelServing.services.vgpuMemory')}
                     </HintLabel>
-                    <div className="flex gap-2">
-                      <Input
-                        id="inference-vgpu-memory"
-                        type="number"
-                        min={1}
-                        max={
-                          values.vgpuMemoryUnit === 'percentage'
-                            ? 100
-                            : undefined
-                        }
-                        value={values.vgpuMemory}
-                        onChange={(event) =>
-                          set({ vgpuMemory: event.target.value })
-                        }
-                        placeholder={t('modelServing.services.example', {
-                          value:
-                            values.vgpuMemoryUnit === 'mib' ? '8192' : '50',
-                        })}
-                      />
-                      <Select
-                        value={values.vgpuMemoryUnit}
-                        onValueChange={(value) =>
-                          set({ vgpuMemoryUnit: value as VGPUMemoryUnit })
-                        }
-                      >
-                        <SelectTrigger
-                          className="w-24 shrink-0"
-                          aria-label={t('modelServing.services.vgpuMemoryUnit')}
+                    <CheckedInput
+                      id="inference-vgpu-memory"
+                      type="number"
+                      min={1}
+                      max={
+                        values.vgpuMemoryUnit === 'percentage' ? 100 : undefined
+                      }
+                      value={values.vgpuMemory}
+                      onChange={(event) =>
+                        set({ vgpuMemory: event.target.value })
+                      }
+                      placeholder={t('modelServing.services.example', {
+                        value: values.vgpuMemoryUnit === 'mib' ? '8192' : '50',
+                      })}
+                      addon={
+                        <Select
+                          value={values.vgpuMemoryUnit}
+                          onValueChange={(value) =>
+                            set({ vgpuMemoryUnit: value as VGPUMemoryUnit })
+                          }
                         >
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="mib">MiB</SelectItem>
-                          <SelectItem value="percentage">%</SelectItem>
-                        </SelectContent>
-                      </Select>
-                    </div>
+                          <SelectTrigger
+                            className="w-24 shrink-0"
+                            aria-label={t(
+                              'modelServing.services.vgpuMemoryUnit'
+                            )}
+                          >
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="mib">MiB</SelectItem>
+                            <SelectItem value="percentage">%</SelectItem>
+                          </SelectContent>
+                        </Select>
+                      }
+                    />
                   </div>
                   <div className="space-y-2">
                     <HintLabel
@@ -462,7 +457,7 @@ export function ServiceConfigForm({
                     >
                       {t('modelServing.services.vgpuCores')}
                     </HintLabel>
-                    <Input
+                    <CheckedInput
                       id="inference-vgpu-cores"
                       type="number"
                       min={1}
@@ -485,10 +480,12 @@ export function ServiceConfigForm({
                 >
                   {t('common.fields.cpu')}
                 </HintLabel>
-                <Input
+                <CheckedInput
                   id="inference-cpu"
                   value={values.cpu}
                   onChange={(event) => set({ cpu: event.target.value })}
+                  pattern={QUANTITY_PATTERN}
+                  formatRule={t('modelServing.services.fieldErrors.cpu')}
                   placeholder={t('modelServing.services.notReserved')}
                 />
               </div>
@@ -499,10 +496,12 @@ export function ServiceConfigForm({
                 >
                   {t('common.fields.memory')}
                 </HintLabel>
-                <Input
+                <CheckedInput
                   id="inference-memory"
                   value={values.memory}
                   onChange={(event) => set({ memory: event.target.value })}
+                  pattern={QUANTITY_PATTERN}
+                  formatRule={t('modelServing.services.fieldErrors.memory')}
                   placeholder={t('modelServing.services.notReserved')}
                 />
               </div>
@@ -569,7 +568,9 @@ export function ServiceConfigForm({
             },
           ]}
         >
-          <div className="flex flex-wrap items-center justify-end gap-3 ">
+          <div className="flex flex-wrap items-center justify-end gap-3">
+            {/* The open preview shows it instead. */}
+            {failure && !preview && <SubmitError failure={failure} />}
             {blockedBy && (
               <p
                 id="inference-submit-reason"
@@ -610,8 +611,24 @@ export function ServiceConfigForm({
         onClose={() => setPreview(null)}
         onConfirm={save}
         isConfirming={isSubmitting}
+        failure={failure}
         summary={gpuSummary}
       />
     </form>
+  )
+}
+
+// ChangeNotice stays in the page while empty, so that screen readers announce
+// what appears in it.
+function ChangeNotice({ changes }: { changes: AutomaticChange[] }) {
+  const { t } = useTranslation()
+  return (
+    <div aria-live="polite" className="text-xs">
+      {changes.map((change) => (
+        <p key={change} className="pt-2">
+          {t(`modelServing.services.changed.${change}`)}
+        </p>
+      ))}
+    </div>
   )
 }

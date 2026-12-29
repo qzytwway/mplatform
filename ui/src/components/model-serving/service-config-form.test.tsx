@@ -73,8 +73,15 @@ const chooseRuntime = (runtime: string) => pick(runtime)
 const moreSettings = () =>
   screen.getByRole('button', { name: /modelServing\.services\.panels\.more/ })
 
+const button = (name: string) => screen.getByRole('button', { name })
+const failure = (action: string) =>
+  screen.queryByText(`modelServing.services.submitFailed.${action}`)
+const changed = (key: string) =>
+  screen.queryByText(`modelServing.services.changed.${key}`)
+
 describe('ServiceConfigForm when creating', () => {
   beforeEach(() => {
+    vi.clearAllMocks()
     Element.prototype.scrollIntoView = vi.fn()
     Element.prototype.hasPointerCapture = vi.fn(() => false)
     Element.prototype.releasePointerCapture = vi.fn()
@@ -155,41 +162,110 @@ describe('ServiceConfigForm when creating', () => {
     ).not.toBeInTheDocument()
   })
 
-  it('says why the browser rejected the name, until it is edited', () => {
+  it('says under the name why it was rejected, until it is edited', () => {
     const name = document.getElementById('inference-name') as HTMLInputElement
-    // jsdom does not check maxLength, so the browser's verdict is set here.
-    const reject = (validity: Partial<ValidityState>) => {
-      Object.defineProperty(name, 'validity', {
-        configurable: true,
-        value: { valueMissing: false, tooLong: false, ...validity },
-      })
-      fireEvent.invalid(name)
-    }
+    const missing = 'modelServing.services.fieldErrors.missing'
+    chooseModel()
 
-    reject({ tooLong: true })
-    const error = screen.getByText('modelServing.services.nameTooLong')
-    expect(name).toHaveAttribute('aria-invalid', 'true')
-    expect(name).toHaveAttribute('aria-describedby', error.id)
+    fireEvent.click(button('modelServing.services.preview.open'))
+    expect(previewInferenceService).not.toHaveBeenCalled()
+    expect(name).toHaveFocus()
+    expect(name).toHaveAccessibleDescription(missing)
 
-    reject({ valueMissing: true })
-    expect(
-      screen.getByText('modelServing.services.nameRequired')
-    ).toBeInTheDocument()
-
-    fireEvent.change(name, { target: { value: 'qwen' } })
+    fireEvent.change(name, { target: { value: 'Qwen' } })
     expect(name).not.toHaveAttribute('aria-invalid')
-    expect(
-      screen.queryByText('modelServing.services.nameRequired')
-    ).not.toBeInTheDocument()
+
+    fireEvent.click(button('modelServing.services.preview.open'))
+    expect(name).toHaveAccessibleDescription('modelServing.services.nameFormat')
   })
 
-  it('unfolds the settings when the browser rejects one of them', () => {
-    expect(moreSettings()).toHaveAttribute('aria-expanded', 'false')
+  it('unfolds the settings and moves to the one that is wrong', () => {
+    chooseModel()
+    fireEvent.change(document.getElementById('inference-name')!, {
+      target: { value: 'qwen' },
+    })
+    fireEvent.change(imageInput()!, { target: { value: '' } })
     expect(imageInput()).not.toBeVisible()
 
-    fireEvent.invalid(imageInput()!)
-    expect(moreSettings()).toHaveAttribute('aria-expanded', 'true')
+    fireEvent.click(button('modelServing.services.preview.open'))
     expect(imageInput()).toBeVisible()
+    expect(imageInput()).toHaveFocus()
+  })
+
+  it('checks the settings of a PD role that is folded', () => {
+    const cpu = () => document.getElementById('inference-decode-cpu')
+    chooseModel()
+    chooseMode('pd')
+    fireEvent.change(document.getElementById('inference-name')!, {
+      target: { value: 'qwen' },
+    })
+    fireEvent.change(cpu()!, { target: { value: '8 cores' } })
+    expect(cpu()).not.toBeVisible()
+
+    fireEvent.click(button('modelServing.services.preview.open'))
+    expect(previewInferenceService).not.toHaveBeenCalled()
+    expect(cpu()).toBeVisible()
+    expect(cpu()).toHaveFocus()
+    expect(cpu()).toHaveAccessibleDescription(
+      'modelServing.services.fieldErrors.cpu'
+    )
+  })
+
+  it('keeps why the preview failed next to the button', async () => {
+    chooseModel()
+    fireEvent.change(document.getElementById('inference-name')!, {
+      target: { value: 'qwen' },
+    })
+    previewInferenceService.mockRejectedValueOnce(new Error('bad request'))
+    fireEvent.click(button('modelServing.services.preview.open'))
+
+    expect(await screen.findByText('bad request')).toBeVisible()
+    expect(failure('preview')).toBeVisible()
+
+    fireEvent.click(button('modelServing.services.preview.open'))
+    expect(failure('preview')).not.toBeInTheDocument()
+    await screen.findByRole('dialog')
+  })
+
+  it('keeps why creating failed in the dialog, and after leaving it', async () => {
+    chooseModel()
+    fireEvent.change(document.getElementById('inference-name')!, {
+      target: { value: 'qwen' },
+    })
+    fireEvent.click(button('modelServing.services.preview.open'))
+    const dialog = await screen.findByRole('dialog')
+    createInferenceService.mockRejectedValueOnce(new Error('already exists'))
+    fireEvent.click(button('modelServing.services.preview.confirm'))
+
+    expect(await screen.findByText('already exists')).toBeVisible()
+    expect(dialog).toContainElement(failure('create'))
+
+    fireEvent.click(button('modelServing.services.preview.back'))
+    await waitFor(() => expect(dialog).not.toBeInTheDocument())
+    expect(failure('create')).toBeVisible()
+  })
+
+  it('says what else a choice changed, until the next choice', () => {
+    fireEvent.change(document.getElementById('inference-toolCallParser')!, {
+      target: { value: 'hermes' },
+    })
+    expect(changed('parsers')).not.toBeInTheDocument()
+
+    chooseRuntime('SGLang')
+    expect(changed('parsers')).toBeVisible()
+    expect(changed('parsers')!.closest('[aria-live]')).not.toBeNull()
+
+    chooseMode('multi')
+    expect(changed('parsers')).not.toBeInTheDocument()
+  })
+
+  it('introduces the engine that is chosen', () => {
+    const hint = (name: string) =>
+      screen.queryByText(`modelServing.services.engineHints.${name}`)
+    expect(hint('vllm')).toBeVisible()
+    chooseRuntime('SGLang')
+    expect(hint('sglang')).toBeVisible()
+    expect(hint('vllm')).not.toBeInTheDocument()
   })
 
   it('follows the runtime in PD mode', () => {
@@ -326,6 +402,7 @@ const recordedPD: CreateInferenceServiceRequest = {
 
 describe('ServiceConfigForm when editing', () => {
   beforeEach(() => {
+    vi.clearAllMocks()
     Element.prototype.scrollIntoView = vi.fn()
     Element.prototype.hasPointerCapture = vi.fn(() => false)
     Element.prototype.releasePointerCapture = vi.fn()
@@ -365,6 +442,14 @@ describe('ServiceConfigForm when editing', () => {
     expect(
       screen.queryByText('modelServing.services.networkPlain')
     ).not.toBeInTheDocument()
+  })
+
+  it('keeps why saving failed next to the button', async () => {
+    updateInferenceService.mockRejectedValueOnce(new Error('conflict'))
+    fireEvent.click(button('common.actions.save'))
+
+    expect(await screen.findByText('conflict')).toBeVisible()
+    expect(failure('save')).toBeVisible()
   })
 
   it('saves the edited request under the service name', async () => {

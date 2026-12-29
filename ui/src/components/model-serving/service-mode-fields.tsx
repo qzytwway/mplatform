@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { ChevronDown, ChevronRight } from 'lucide-react'
+import { flushSync } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 
 import type {
@@ -19,7 +20,12 @@ import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { HintLabel } from '@/components/form-layout'
 
-import type { PDRoleValues, ServiceModeValues } from './service-form'
+import { CheckedInput } from './field-error'
+import {
+  QUANTITY_PATTERN,
+  type PDRoleValues,
+  type ServiceModeValues,
+} from './service-form'
 import { pdRoleImagesDiffer } from './service-modes'
 
 // The service settings PD roles use unless they set their own.
@@ -79,7 +85,7 @@ export function ServiceModeFields({
               <Label htmlFor="inference-replicas">
                 {t('common.fields.replicas')}
               </Label>
-              <Input
+              <CheckedInput
                 id="inference-replicas"
                 type="number"
                 min={1}
@@ -94,7 +100,7 @@ export function ServiceModeFields({
               <Label htmlFor="inference-group-size">
                 {t('modelServing.services.nodesPerReplica')}
               </Label>
-              <Input
+              <CheckedInput
                 id="inference-group-size"
                 type="number"
                 min={options.modes.multi.minGroupSize}
@@ -209,7 +215,7 @@ function PDRoleFields({
             <Label htmlFor={id('replicas')}>
               {t('common.fields.replicas')}
             </Label>
-            <Input
+            <CheckedInput
               id={id('replicas')}
               type="number"
               min={1}
@@ -224,7 +230,7 @@ function PDRoleFields({
           <Label htmlFor={id('group-size')}>
             {t('modelServing.services.nodesPerReplica')}
           </Label>
-          <Input
+          <CheckedInput
             id={id('group-size')}
             type="number"
             min={1}
@@ -237,7 +243,7 @@ function PDRoleFields({
         </div>
         <div className="space-y-2">
           <Label htmlFor={id('gpu-count')}>{gpuCountLabel}</Label>
-          <Input
+          <CheckedInput
             id={id('gpu-count')}
             type="number"
             min={1}
@@ -281,7 +287,14 @@ function PDRoleFields({
             {t('common.fields.advancedSettings')}
           </Button>
         </CollapsibleTrigger>
-        <CollapsibleContent className="space-y-4 pt-2">
+        {/* Folded fields stay in the page so the browser still checks them,
+            and unfold before it moves to the one it rejected. */}
+        <CollapsibleContent
+          forceMount
+          hidden={!advancedOpen}
+          onInvalidCapture={() => flushSync(() => setAdvancedOpen(true))}
+          className="space-y-4 pt-2"
+        >
           <div className="space-y-2">
             <HintLabel
               htmlFor={id('image')}
@@ -299,10 +312,12 @@ function PDRoleFields({
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
               <Label htmlFor={id('cpu')}>{t('common.fields.cpu')}</Label>
-              <Input
+              <CheckedInput
                 id={id('cpu')}
                 value={values.cpu}
                 onChange={(event) => onChange({ cpu: event.target.value })}
+                pattern={QUANTITY_PATTERN}
+                formatRule={t('modelServing.services.fieldErrors.cpu')}
                 placeholder={
                   service.cpu.trim() ||
                   t('modelServing.services.inheritService')
@@ -311,10 +326,12 @@ function PDRoleFields({
             </div>
             <div className="space-y-2">
               <Label htmlFor={id('memory')}>{t('common.fields.memory')}</Label>
-              <Input
+              <CheckedInput
                 id={id('memory')}
                 value={values.memory}
                 onChange={(event) => onChange({ memory: event.target.value })}
+                pattern={QUANTITY_PATTERN}
+                formatRule={t('modelServing.services.fieldErrors.memory')}
                 placeholder={
                   service.memory.trim() ||
                   t('modelServing.services.inheritService')

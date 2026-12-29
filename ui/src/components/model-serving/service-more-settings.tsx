@@ -15,6 +15,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { HintLabel } from '@/components/form-layout'
 import { NamespaceSelector } from '@/components/selector/namespace-selector'
 
+import { CheckedInput } from './field-error'
 import { ServiceEngineFields } from './service-engine-fields'
 import { routingOf, type ServiceFormValues } from './service-form'
 import { routingBlocker } from './service-modes'
@@ -112,7 +113,7 @@ export function ServiceMoreSettings({
             <HintLabel htmlFor="inference-image">
               {t('common.fields.image')}
             </HintLabel>
-            <Input
+            <CheckedInput
               id="inference-image"
               value={values.image}
               onChange={(event) => set({ image: event.target.value })}

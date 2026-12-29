@@ -135,7 +135,7 @@
       "minReadySeconds": "最短就绪时间",
       "mounts": "挂载",
       "name": "名称",
-      "namespace": "Namespace",
+      "namespace": "命名空间",
       "namespaces": "Namespaces",
       "node": "节点",
       "object": "对象",
@@ -2463,7 +2463,6 @@
       "notEditable": "该服务创建于支持修改之前，不能修改；如需修改请删除后重建。",
       "example": "例如 {{value}}",
       "nameFormat": "小写字母、数字和连字符，以字母开头，不能以连字符结尾。",
-      "nameRequired": "请输入名称。",
       "openModelRegistry": "前往模型仓库",
       "cpuHint": "为每个 Pod 预留的 CPU 核数，例如 8。留空则不预留。",
       "memoryHint": "为每个 Pod 预留的内存，例如 32Gi。留空则不预留。",
@@ -2480,26 +2479,55 @@
         "vgpuTotal": "申请 vGPU",
         "pods_other": "共 {{count}} 个 Pod",
         "free": "匹配节点空闲",
-        "fits": "放得下（估算）",
-        "noneFree": "没有空闲 GPU，Pod 会一直 Pending",
-        "partial": "只放得下 {{placeable}}/{{pods}} 个 Pod，其余会一直 Pending",
+        "fits": "空闲 {{unit}} 够用（未检查显存）",
+        "noneFree": "没有空闲 {{unit}}，Pod 会一直排队，无法启动。",
+        "partial": "只放得下 {{placeable}}/{{pods}} 个 Pod，其余会一直排队，无法启动。单台最多空闲 {{mostFree}} 张 {{unit}}，放不下的 Pod 每个需要 {{need}} 张。请减少副本数或每 Pod {{unit}} 数。",
         "unknown": "无法读取 GPU 节点",
-        "noneFit": "没有节点放得下一个 Pod，会一直 Pending",
+        "noneFit": "没有机器放得下：单台最多空闲 {{mostFree}} 张 {{unit}}，每个 Pod 需要 {{need}} 张。Pod 会一直排队，无法启动，请减少每 Pod {{unit}} 数。",
         "taken": "已占用",
         "planned": "本次占用",
         "available": "空闲",
         "estimate": "预计位置，实际由集群安排。",
         "nodeUse": "{{node}}：已占用 {{allocated}}，本次占用 {{planned}}，空闲 {{free}}",
-        "moreNodes_other": "另有 {{count}} 个匹配的节点"
+        "moreNodes_other": "另有 {{count}} 个匹配的节点",
+        "noGPU": "没有申请 GPU，多数模型无法启动。"
       },
       "routingMethod": "路由方式",
-      "nameTooLong": "最多 {{max}} 个字符。",
       "panels": {
         "model": "运行哪个模型",
         "mode": "怎么部署",
         "resources": "需要多少资源",
         "more": "更多设置",
         "moreContents": "命名空间、镜像、路由、引擎参数、环境变量、调度"
+      },
+      "fieldErrors": {
+        "missing": "此项必填。",
+        "notNumber": "请输入数字。",
+        "integer": "请输入整数。",
+        "step": "必须是 {{step}} 的整数倍。",
+        "tooSmall": "不能小于 {{min}}。",
+        "tooLarge": "不能大于 {{max}}。",
+        "tooLong": "最多 {{max}} 个字符。",
+        "cpu": "请输入大于 0 的核数，例如 8 或 500m（半核）。",
+        "memory": "请输入大于 0 的容量，例如 32Gi 或 512Mi，中间不留空格。",
+        "parser": "只能包含字母、数字、下划线、点和连字符。"
+      },
+      "submitFailed": {
+        "preview": "无法生成预览，原因如下：",
+        "create": "创建失败，原因如下：",
+        "save": "保存失败，原因如下："
+      },
+      "changed": {
+        "mode": "部署方式已改回“单机”，原来的方式不能用于这个模型。",
+        "routing": "路由方式已改回“Service 负载均衡”。",
+        "parsers": "已清空之前填写的解析器。",
+        "pdNodes": "PD 的每副本节点数已改回 1。",
+        "node": "指定的节点已清空，改回“任意节点”。",
+        "gpuCount": "每 Pod vGPU 数已改为 1。"
+      },
+      "engineHints": {
+        "vllm": "支持的模型和硬件多，社区活跃。不确定时可以先用它。",
+        "sglang": "会复用相同的提示词开头，适合多轮对话和固定的长提示词。"
       }
     },
     "models": {

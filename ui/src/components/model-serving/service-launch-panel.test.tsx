@@ -50,7 +50,9 @@ describe('ServiceLaunchPanel', () => {
     renderPanel({ nodes: [node('a', 8), node('b', 3)] })
 
     expect(screen.getByText('2')).toBeInTheDocument()
-    expect(screen.getByText(summary('fits'))).toBeInTheDocument()
+    expect(
+      screen.getByText(`${summary('fits')} {"unit":"GPU"}`)
+    ).toBeInTheDocument()
     expect(screen.getByText(summary('estimate'))).toBeInTheDocument()
     expect(
       screen.getByRole('img', {
@@ -67,7 +69,9 @@ describe('ServiceLaunchPanel', () => {
   it('warns when the pods do not fit, and still offers the actions', () => {
     renderPanel({ nodes: [node('a', 1)] })
 
-    expect(screen.getByText(summary('noneFit'))).toBeInTheDocument()
+    expect(
+      screen.getByText((text) => text.startsWith(summary('noneFit')))
+    ).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'go' })).toBeEnabled()
   })
 

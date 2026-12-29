@@ -29,6 +29,10 @@ export interface GPUFit {
   // Pods that fit on those nodes, one after another, largest first.
   placeable: number
   fits: boolean
+  // The most GPUs free on one node before any pod is placed.
+  mostFree: number
+  // GPUs the largest pod without room needs, if any has none.
+  unplacedNeed?: number
   // The nodes the pods may run on, in the order given.
   nodes: GPUNodeFit[]
 }
@@ -113,11 +117,13 @@ export function gpuFit(
   const freeOn = (node: GPUNodeFit) =>
     Math.max(0, node.allocatable - node.allocated - node.planned)
   const totalFree = fits.reduce((sum, node) => sum + freeOn(node), 0)
+  const mostFree = Math.max(0, ...fits.map(freeOn))
   // Larger pods first, each group filling the fullest nodes first, counted
   // per node rather than per pod so a huge replica count stays cheap.
   const fullestFirst = [...fits].sort((a, b) => freeOn(a) - freeOn(b))
   let placeable = 0
   let pods = 0
+  let unplacedNeed: number | undefined
   for (const { pods: count, gpusPerPod: need } of [...groups].sort(
     (a, b) => b.gpusPerPod - a.gpusPerPod
   )) {
@@ -133,8 +139,16 @@ export function gpuFit(
       remaining -= placed
     }
     placeable += count - remaining
+    if (remaining > 0) unplacedNeed ??= need
   }
-  return { free: totalFree, placeable, fits: placeable === pods, nodes: fits }
+  return {
+    free: totalFree,
+    placeable,
+    fits: placeable === pods,
+    mostFree,
+    unplacedNeed,
+    nodes: fits,
+  }
 }
 
 function candidateNodes(

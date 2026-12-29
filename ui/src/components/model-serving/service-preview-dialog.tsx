@@ -18,6 +18,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { YamlFileTreeViewerNative } from '@/components/yaml-file-tree-viewer-native'
 
 import { ServiceDeploymentCard } from './service-deployment-card'
+import { SubmitError, type SubmitFailure } from './submit-error'
 
 // ServicePreviewDialog shows what creating a service would make: how each
 // role starts, as the service detail shows it, and the YAML of every object.
@@ -28,6 +29,7 @@ export function ServicePreviewDialog({
   onClose,
   onConfirm,
   isConfirming,
+  failure,
   summary,
 }: {
   preview: InferenceServicePreview | null
@@ -35,6 +37,8 @@ export function ServicePreviewDialog({
   onClose: () => void
   onConfirm: () => void
   isConfirming: boolean
+  // Why it could not be created.
+  failure?: SubmitFailure
   // What the service asks for, read before its arguments and YAML.
   summary?: ReactNode
 }) {
@@ -73,6 +77,7 @@ export function ServicePreviewDialog({
             </TabsContent>
           </Tabs>
         )}
+        {failure && <SubmitError failure={failure} />}
         <DialogFooter>
           <Button
             type="button"
